@@ -1,0 +1,46 @@
+{{template "head" .Layout}}<p class="breadcrumb">Networks / {{.Network.Label}} / LAN discovery</p>
+<div class="heading">
+    <div>
+        <h1>Discover devices on {{.Network.Label}}</h1>
+        <p class="muted">mDNS / DNS-SD and SSDP · IPv4 and IPv6</p>
+    </div><a class="button quiet" href="?">Refresh</a>
+</div>{{if not .Gateway.Discovery}}<aside>LAN discovery is disabled. {{if .Admin}}<a
+        href="/networks/{{.Network.ID}}/setup">Enable discovery in guided setup</a>.{{else}}Ask your administrator to
+    enable it.{{end}}</aside>{{else if .Report.Observed.IsZero}}<aside>No recent scan. Check gateway agent status, LAN
+    interface and Avahi. The inventory expires after three minutes.</aside>{{else}}<p>Last report:
+    {{.Report.Observed.Format "2006-01-02 15:04:05 MST"}}</p>{{if .Report.Error}}<aside class="error">{{.Report.Error}}
+</aside>{{end}}<article>
+    <h2>Discovered services</h2>{{if .Report.Services}}<div class="table">
+        <table>
+            <thead>
+                <tr>
+                    <th>Device / service</th>
+                    <th>Protocol</th>
+                    <th>Type</th>
+                    <th>Address</th>
+                    <th>Port</th>
+                </tr>
+            </thead>
+            <tbody>{{range .Report.Services}}<tr>
+                    <td>{{.Name}}</td>
+                    <td>{{.Protocol}}</td>
+                    <td>{{.Type}}</td>
+                    <td><code>{{.Address}}</code></td>
+                    <td>{{.Port}}</td>
+                </tr>{{end}}</tbody>
+        </table>
+    </div>{{else}}<p>No matching services responded. Verify that the device and gateway share a LAN and multicast is
+        permitted.</p>{{end}}
+</article>{{end}}<aside>Addresses are reported by untrusted LAN advertisements; discovery does not authenticate
+    appliances. Only addresses in the advertised LAN are shown. Connect to the network before using them. The inventory
+    is remotely accessible, but does not automatically populate the native Google Cast menu.</aside>{{if
+.Gateway.Discovery}}<details>
+    <summary>Advanced: re-advertise mDNS services on a remote LAN</summary>
+    <p>On an enrolled Linux client with the tunnel active, use the actual trusted local LAN interface. This is optional
+        and exposes service metadata to all nearby hosts. Other hosts still need their own route to the remote LAN.</p>
+    <pre>sudo tunnelbunctl discover
+sudo tunnelbunctl mdns-proxy -lan-interface enp3s0 -trust-lan</pre>
+    <p>Experimental: native Cast compatibility is not guaranteed. Stop the command to stop re-advertisement.</p>
+</details>{{end}}<p><a href="/connect?network={{.Network.ID}}">Connect to this network</a> · <a
+        href="/docs/chromecast">Chromecast guide</a>{{if .Admin}} · <a href="/networks/{{.Network.ID}}/setup">Gateway
+        setup</a>{{end}}</p>{{template "foot" .}}

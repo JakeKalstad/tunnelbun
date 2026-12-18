@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tunnelbun · visual reference</title>
+<link rel="icon" href="../assets/icons/favicon.svg">
+<link rel="stylesheet" href="tokens.css">
+<style>
+    * {
+        box-sizing: border-box
+    }
+
+    body {
+        margin: 0;
+        background: var(--tb-canvas);
+        color: var(--tb-text);
+        font: 16px/1.5 var(--tb-font-body)
+    }
+
+    h1,
+    h2,
+    h3 {
+        font-family: var(--tb-font-heading);
+        margin: 0;
+        color: var(--tb-heading);
+        line-height: 1.15
+    }
+
+    p {
+        margin: .4rem 0
+    }
+
+    header {
+        border-bottom: 1px solid var(--tb-border);
+        background: var(--tb-surface);
+        padding: 18px 24px;
+        display: flex;
+        align-items: center;
+        gap: 14px
+    }
+
+    header img {
+        width: 42px;
+        height: 42px
+    }
+
+    header strong {
+        font-size: 28px;
+        color: var(--tb-heading);
+        letter-spacing: -1px
+    }
+
+    header small {
+        margin-left: auto;
+        color: var(--tb-muted)
+    }
+
+    main {
+        max-width: 1120px;
+        margin: auto;
+        padding: 28px 20px
+    }
+
+    nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 24px
+    }
+
+    nav span {
+        padding: 8px 12px;
+        border-radius: 12px;
+        font-size: 14px
+    }
+
+    nav span:first-child {
+        background: var(--tb-brand);
+        color: var(--tb-on-brand)
+    }
+
+    .hero,
+    .card,
+    .action {
+        background: var(--tb-surface);
+        border: 1px solid var(--tb-border);
+        border-radius: var(--tb-radius-card);
+        padding: 24px;
+        box-shadow: var(--tb-shadow)
+    }
+
+    .hero {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+        background: var(--tb-surface-alt);
+        margin-bottom: 24px
+    }
+
+    .hero img {
+        width: 155px;
+        max-width: 32%
+    }
+
+    .hero h1 {
+        font-size: clamp(26px, 4vw, 40px)
+    }
+
+    .muted {
+        color: var(--tb-muted)
+    }
+
+    .grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 14px;
+        margin: 14px 0 28px
+    }
+
+    .card img,
+    .action img {
+        width: 28px;
+        height: 28px
+    }
+
+    .card h3 {
+        font-size: 25px;
+        margin-top: 12px
+    }
+
+    .card p {
+        font-size: 14px
+    }
+
+    .status {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 14px;
+        padding: 5px 10px;
+        border-radius: 8px;
+        background: var(--tb-info-bg);
+        color: var(--tb-info);
+        margin-top: 10px
+    }
+
+    .actions {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 14px;
+        margin: 14px 0
+    }
+
+    .action {
+        display: flex;
+        gap: 14px;
+        align-items: flex-start;
+        padding: 18px
+    }
+
+    .action h3 {
+        font-size: 18px
+    }
+
+    .action p {
+        font-size: 14px;
+        color: var(--tb-muted)
+    }
+
+    footer {
+        font-size: 13px;
+        color: var(--tb-muted);
+        padding: 20px 0
+    }
+
+    .sample-button {
+        display: inline-block;
+        padding: 11px 16px;
+        border-radius: 12px;
+        background: var(--tb-brand);
+        color: var(--tb-on-brand);
+        font-weight: 650;
+        margin-top: 15px
+    }
+
+    .icon-tile {
+        display: grid;
+        place-items: center;
+        background: #E8ECDD;
+        border-radius: 10px;
+        padding: 8px;
+        flex-shrink: 0
+    }
+
+    @media(max-width:680px) {
+        .grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr))
+        }
+
+        .actions {
+            grid-template-columns: 1fr
+        }
+
+        .hero {
+            padding: 18px
+        }
+
+        .card {
+            padding: 14px
+        }
+
+        header small {
+            font-size: 11px
+        }
+    }
+</style>
+<header><img src="../assets/logos/app-icon.svg" alt=""><strong>tunnelbun</strong><small>Design preview · fictional
+        data</small></header>
+<main>
+    <nav aria-label="Illustrative navigation"><span>Home</span><span>Devices</span><span>Networks</span><span>People
+            &amp; access</span><span>Browsing protection</span><span>AI assistants</span><span>Advanced</span></nav>
+    <section class="hero">
+        <div>
+            <p class="muted">YOUR PRIVATE NETWORK · HOME</p>
+            <h1>Welcome to Your world.</h1>
+            <p>Connect the things you care about, on a network of your own.</p><span class="status">Connection check
+                pending</span><br><span class="sample-button">Connect a device</span>
+        </div><img src="../assets/mascot/bun-hello.svg" alt="Bun, a rabbit waving hello">
+    </section>
+    <h2>At a glance</h2>
+    <div class="grid">
+        <section class="card"><span class="icon-tile" style="width:44px"><img src="../assets/icons/devices.svg"
+                    alt=""></span>
+            <h3>5</h3>
+            <p>Enrolled devices</p>
+            <p class="muted">3 recent handshakes</p>
+        </section>
+        <section class="card"><span class="icon-tile" style="width:44px"><img src="../assets/icons/agent.svg"
+                    alt=""></span>
+            <h3>2</h3>
+            <p>AI assistants</p>
+            <p class="muted">1 process running</p>
+        </section>
+        <section class="card"><span class="icon-tile" style="width:44px"><img src="../assets/icons/shield.svg"
+                    alt=""></span>
+            <h3>Enabled</h3>
+            <p>DNS filtering</p>
+            <p class="muted">Report received recently</p>
+        </section>
+        <section class="card"><span class="icon-tile" style="width:44px"><img src="../assets/icons/home.svg"
+                    alt=""></span>
+            <h3>Ready</h3>
+            <p>Home hub</p>
+            <p class="muted">Local readiness only</p>
+        </section>
+    </div>
+    <h2>What would you like to do?</h2>
+    <div class="actions">
+        <div class="action"><span class="icon-tile"><img src="../assets/icons/devices.svg" alt=""></span>
+            <div>
+                <h3>Connect a device</h3>
+                <p>Add a phone, computer or server.</p>
+            </div>
+        </div>
+        <div class="action"><span class="icon-tile"><img src="../assets/icons/invite.svg" alt=""></span>
+            <div>
+                <h3>Invite someone</h3>
+                <p>Choose who can access your network.</p>
+            </div>
+        </div>
+        <div class="action"><span class="icon-tile"><img src="../assets/icons/agent.svg" alt=""></span>
+            <div>
+                <h3>Bring an AI assistant</h3>
+                <p>Give a Linux process a private-network identity.</p>
+            </div>
+        </div>
+        <div class="action"><span class="icon-tile"><img src="../assets/icons/chat.svg" alt=""></span>
+            <div>
+                <h3>Start a conversation</h3>
+                <p>Open a private-network browser room.</p>
+            </div>
+        </div>
+    </div>
+    <footer>Static design reference only. All counts and states are fictional; no live network is connected. No buttons
+        or navigation are functional. Release candidate — production validation required.</footer>
+</main>
+
+</html>

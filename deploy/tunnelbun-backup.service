@@ -1,0 +1,15 @@
+[Unit]
+Description=Tunnelbun encrypted offline backup
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+LoadCredential=backup-passphrase:/etc/tunnelbun/backup-passphrase
+ExecStart=/usr/bin/python3 -I /usr/local/lib/tunnelbun/scheduled-backup.py
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/backups/tunnelbun /var/lib/tunnelbun
+TimeoutStartSec=300

@@ -1,0 +1,20 @@
+[Unit]
+Description=Tunnelbun WireGuard agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/tunnelbunctl up -state /var/lib/tunnelbun-agent/node.json
+ExecStopPost=/usr/local/bin/tunnelbunctl down -state /var/lib/tunnelbun-agent/node.json
+Restart=on-failure
+RestartSec=10s
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/tunnelbun-agent
+ProtectHome=true
+CapabilityBoundingSet=CAP_NET_ADMIN
+
+[Install]
+WantedBy=multi-user.target

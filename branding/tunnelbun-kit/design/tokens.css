@@ -1,0 +1,109 @@
+/* Tunnelbun design tokens — local, dependency-free; integrate with existing CSS. */
+:root {
+    color-scheme: light;
+    --tb-canvas: #F7EEDF;
+    --tb-surface: #FFFDF8;
+    --tb-surface-alt: #E8ECDD;
+    --tb-text: #293B32;
+    --tb-muted: #605D52;
+    --tb-heading: #704C38;
+    --tb-brand: #365B43;
+    --tb-on-brand: #FFFDF8;
+    --tb-brand-hover: #294832;
+    --tb-accent: #D88D66;
+    --tb-sage: #547B60;
+    --tb-border: #D8CBB9;
+    --tb-control-border: #8B7D69;
+    --tb-focus: #365B43;
+    --tb-success: #28563A;
+    --tb-success-bg: #E6F0DF;
+    --tb-warning: #79501A;
+    --tb-warning-bg: #FFF0CD;
+    --tb-danger: #952F38;
+    --tb-danger-bg: #FCE8E7;
+    --tb-info: #315875;
+    --tb-info-bg: #E6EFF6;
+    --tb-font-heading: Nunito, ui-rounded, "Trebuchet MS", system-ui, sans-serif;
+    --tb-font-body: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --tb-radius-sm: 8px;
+    --tb-radius: 12px;
+    --tb-radius-card: 16px;
+    --tb-radius-hero: 24px;
+    --tb-space-1: 4px;
+    --tb-space-2: 8px;
+    --tb-space-3: 12px;
+    --tb-space-4: 16px;
+    --tb-space-6: 24px;
+    --tb-space-8: 32px;
+    --tb-shadow: 0 2px 12px #293B320a;
+    --tb-max-width: 1200px;
+    --tb-touch: 44px;
+}
+
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --tb-canvas: #17271F;
+    --tb-surface: #23382C;
+    --tb-surface-alt: #2D4435;
+    --tb-text: #F7EEDF;
+    --tb-muted: #CBD2C5;
+    --tb-heading: #F4D9BC;
+    --tb-brand: #BBD5B2;
+    --tb-on-brand: #17271F;
+    --tb-brand-hover: #D1E5C9;
+    --tb-border: #45614E;
+    --tb-control-border: #8FA48E;
+    --tb-focus: #D5E8C8;
+    --tb-success: #C8E7C4;
+    --tb-success-bg: #264535;
+    --tb-warning: #FFE1A4;
+    --tb-warning-bg: #51401F;
+    --tb-danger: #FFD2D2;
+    --tb-danger-bg: #512D32;
+    --tb-info: #C8E4FC;
+    --tb-info-bg: #243F52;
+    --tb-shadow: none;
+}
+
+@media(prefers-color-scheme:dark) {
+    :root:not([data-theme]) {
+        color-scheme: dark;
+        --tb-canvas: #17271F;
+        --tb-surface: #23382C;
+        --tb-surface-alt: #2D4435;
+        --tb-text: #F7EEDF;
+        --tb-muted: #CBD2C5;
+        --tb-heading: #F4D9BC;
+        --tb-brand: #BBD5B2;
+        --tb-on-brand: #17271F;
+        --tb-brand-hover: #D1E5C9;
+        --tb-border: #45614E;
+        --tb-control-border: #8FA48E;
+        --tb-focus: #D5E8C8;
+        --tb-success: #C8E7C4;
+        --tb-success-bg: #264535;
+        --tb-warning: #FFE1A4;
+        --tb-warning-bg: #51401F;
+        --tb-danger: #FFD2D2;
+        --tb-danger-bg: #512D32;
+        --tb-info: #C8E4FC;
+        --tb-info-bg: #243F52;
+        --tb-shadow: none;
+    }
+}
+
+:focus-visible {
+    outline: 3px solid var(--tb-focus);
+    outline-offset: 3px
+}
+
+@media(prefers-reduced-motion:reduce) {
+
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        animation-duration: .01ms !important;
+        transition-duration: .01ms !important
+    }
+}

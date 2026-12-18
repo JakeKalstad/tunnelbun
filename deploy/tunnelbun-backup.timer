@@ -1,0 +1,10 @@
+[Unit]
+Description=Tunnelbun scheduled offline backup
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+Persistent=false
+Unit=tunnelbun-backup.service
+
+[Install]
+WantedBy=timers.target

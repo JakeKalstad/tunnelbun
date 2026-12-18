@@ -1,0 +1,107 @@
+{{define "security-content"}}
+<div class="security-page">
+    {{if .Codes}}
+    <div class="heading">
+        <div>
+            <h1>Save your recovery codes</h1>
+            <p class="muted">Use a recovery code if you lose access to your authenticator.</p>
+        </div>
+    </div>
+    <article>
+        <aside class="notice">
+            <strong>These codes are shown only once.</strong>
+            <p>Each code works once. Store them in a safe place offline before continuing.</p>
+        </aside>
+        <ul class="security-codes" aria-label="Recovery codes">
+            {{range .Codes}}<li><code>{{.}}</code></li>{{end}}
+        </ul>
+        <p class="muted">Your existing session has been signed out for security.</p>
+        <a class="button" href="/login">Sign in again</a>
+    </article>
+    {{else}}
+    <div class="heading">
+        <div>
+            <h1>Account security</h1>
+            <p class="muted">Manage two-factor authentication and recovery for your account.</p>
+        </div>
+    </div>
+    {{if and .Required (not .Enabled)}}
+    <aside class="notice" role="status">
+        <strong>Authenticator enrolment is required by your administrator.</strong>
+        <p>Complete the setup to continue using Tunnelbun.</p>
+    </aside>
+    {{end}}
+    <article class="security-card">
+        <div class="heading">
+            <div>
+                <h2>Two-factor authentication</h2>
+                <p class="muted">Use a time-based code from your authenticator app when signing in.</p>
+            </div>
+            {{if .Enabled}}<span class="status-pill good">Enabled</span>
+            {{else if .Secret}}<span class="status-pill warn">Setup in progress</span>
+            {{else}}<span class="status-pill warn">Not enabled</span>{{end}}
+        </div>
+        {{if .Secret}}
+        <div class="security-step">
+            <h3>1. Add your account to an authenticator app</h3>
+            <p>Enter the setup key manually. Use time-based codes (SHA1, six digits, 30 seconds).</p>
+            <p class="secret"><code>{{.Secret}}</code></p>
+            <p class="muted">This key expires in five minutes. Keep it private.</p>
+        </div>
+        <h3>2. Confirm your authenticator</h3>
+        {{else if .Enabled}}
+        <dl class="security-summary">
+            <div><dt>Recovery codes remaining</dt><dd><strong>{{.Remaining}}</strong> of 10</dd></div>
+            <div><dt>Organisation MFA policy</dt><dd>{{if .Required}}Required{{else}}Optional{{end}}</dd></div>
+        </dl>
+        {{else}}
+        <p>Set up an authenticator app to add an extra layer of protection to your account.</p>
+        {{end}}
+        <form method="post" action="/account/security" class="security-form">
+            <input type="hidden" name="csrf" value="{{.CSRF}}">
+            <label>Current password
+                <input type="password" name="password" autocomplete="current-password" required>
+            </label>
+            {{if .Secret}}
+            <label>Authenticator code
+                <input name="factor" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required>
+            </label>
+            <div class="actions">
+                <button name="action" value="enable">Confirm authenticator</button>
+                <a class="button quiet" href="/account/security">Back to security</a>
+            </div>
+            {{else if .Enabled}}
+            <label>Authenticator or recovery code
+                <input name="factor" autocomplete="one-time-code" required>
+            </label>
+            <div class="security-step">
+                <h3>Recovery codes</h3>
+                <p>Replace all existing recovery codes. Any unused previous codes will become invalid.</p>
+                <button name="action" value="rotate">Replace recovery codes</button>
+            </div>
+            {{if not .Required}}
+            <div class="security-step">
+                <h3>Disable authenticator</h3>
+                <p>Remove two-factor authentication and invalidate your remaining recovery codes.</p>
+                <button class="danger" name="action" value="disable">Disable authenticator</button>
+            </div>
+            {{end}}
+            {{if .CanManagePolicy}}
+            <div class="security-step">
+                <h3>Organisation MFA policy</h3>
+                <p>Changing the MFA policy signs out all users and invalidates human-owned automation keys.</p>
+                {{if .Required}}
+                <button class="danger" name="action" value="policy-off">Make MFA optional for all users</button>
+                {{else}}
+                <button class="quiet" name="action" value="policy-on">Require MFA for all users</button>
+                {{end}}
+            </div>
+            {{end}}
+            {{else}}
+            <button name="action" value="begin">Set up authenticator</button>
+            {{end}}
+        </form>
+    </article>
+    {{end}}
+</div>
+{{end}}

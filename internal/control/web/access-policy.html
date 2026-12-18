@@ -1,0 +1,67 @@
+{{template "head" .Layout}}<div class="heading">
+    <div>
+        <h1>Network access</h1>
+        <p class="muted">Restrict what devices can reach through their managed gateway.</p>
+    </div><a class="button quiet" href="/audit/export">Export activity</a>
+</div>
+<form method="get" action="/access-policy" class="toolbar"><label>Network<select name="network">{{range .Networks}}
+            <option value="{{.ID}}" {{if eq .ID $.Network.ID}}selected{{end}}>{{.Label}}</option>
+            {{end}}</select></label><button class="quiet">View</button></form>
+<div class="cards">
+    <article>
+        <p class="eyebrow">{{.Network.Label}}</p>
+        <h2>{{.Status}}</h2>{{if .Policy.Restricted}}<p>Only the services below are permitted through the gateway.
+            Configured gateway DNS is also allowed. LAN forwarding and discovery are prohibited.</p>
+        <details>
+            <summary>Disable restricted access</summary>
+            <p>This restores standard network forwarding. Type the network ID to confirm.</p>
+            <form method="post" action="/access-policy">{{template "csrf" .Layout}}<input type="hidden" name="network"
+                    value="{{.Network.ID}}"><input type="hidden" name="action" value="disable"><label>Confirm
+                    {{.Network.ID}}<input required name="confirm"></label><button class="quiet">Disable
+                    restrictions</button></form>
+        </details>{{else}}<p>Standard VPN connectivity. For isolated agents, use a new dedicated network with an
+            upgraded, verified gateway and no LAN routes or discovery. Enable restrictions before enrolling any other
+            devices.</p>
+        <form method="post" action="/access-policy">{{template "csrf" .Layout}}<input type="hidden" name="network"
+                value="{{.Network.ID}}"><input type="hidden" name="action" value="enable"><label>Confirm network ID:
+                {{.Network.ID}}<input required name="confirm"></label><button>Enable restricted access</button></form>
+        {{end}}
+    </article>{{if .Policy.Restricted}}<article>
+        <h2>Allow a service</h2>
+        <form method="post" action="/access-policy">{{template "csrf" .Layout}}<input type="hidden" name="network"
+                value="{{.Network.ID}}"><input type="hidden" name="action" value="add">
+            <div class="form-grid"><label>From<select name="source" required>{{range .Devices}}{{if ne .ID
+                        $.Gateway.NodeID}}<option value="{{.ID}}">{{.Name}} · {{.IP}}</option>
+                        {{end}}{{end}}</select></label><label>To<select name="destination" required>{{range .Devices}}
+                        <option value="{{.ID}}">{{.Name}} · {{.IP}}</option>
+                        {{end}}</select></label><label>Protocol<select name="protocol">
+                        <option>tcp</option>
+                        <option>udp</option>
+                    </select></label><label>Port<input type="number" name="port" min="1" max="65535" placeholder="8000"
+                        required></label></div><button>Add permission</button>
+        </form>
+    </article>{{else}}<article>
+        <h2>Gateway prerequisites</h2>
+        <p>Configure a managed gateway with no advertised LAN, disable discovery, and verify the gateway using the
+            current agent build.</p><a class="button quiet" href="/networks/{{.Network.ID}}/setup">Gateway setup</a>
+    </article>{{end}}
+</div>{{if .Policy.Restricted}}<article>
+    <h2>Service permissions</h2>{{range .Policy.Rules}}<div class="heading">
+        <div><strong>{{with index $.Nodes .Source}}{{.Name}}{{else}}{{.Source}}{{end}} → {{with index $.Nodes
+                .Destination}}{{.Name}}{{else}}{{.Destination}}{{end}}</strong>
+            <p class="muted">{{.Protocol}}/{{.Port}}</p>
+        </div>
+        <form method="post" action="/access-policy">{{template "csrf" $.Layout}}<input type="hidden" name="network"
+                value="{{$.Network.ID}}"><input type="hidden" name="action" value="remove"><input type="hidden"
+                name="source" value="{{.Source}}"><input type="hidden" name="destination"
+                value="{{.Destination}}"><input type="hidden" name="protocol" value="{{.Protocol}}"><input type="hidden"
+                name="port" value="{{.Port}}"><button class="quiet">Remove</button></form>
+    </div>{{else}}<p class="muted">No service permissions. New peer connections are denied.</p>{{end}}
+</article>{{end}}<details>
+    <summary>Security boundary and verification</summary>
+    <p>Changes apply on the next successful gateway synchronization, not instantly. This is a trusted hub firewall, not
+        a host sandbox or application-level authorization system. Test both allowed and prohibited connections.
+        Restrictions must be enabled before enrolling any other devices. Disabling restrictions after enrolment requires
+        a fresh network to enable them again. Other firewall policies still apply. Gateway administrators remain
+        trusted.</p>
+</details>{{template "foot" .Layout}}

@@ -1,0 +1,64 @@
+{{template "head" .Layout}}
+<div class="heading">
+    <div>
+        <p class="eyebrow">Private communications</p>
+        <h1>{{if .RoomID}}Peer room{{else}}Messages &amp; calls{{end}}</h1>
+        <p class="muted">Encrypted browser-to-browser connections with optional self-hosted relay fallback.</p>
+    </div><a class="button quiet" href="/docs/rtc">Connection guide</a>
+</div>
+{{if not .RoomID}}<article class="narrow start-panel">
+    <h2>Start a private room</h2>
+    <p>Invite one other signed-in member of the same network. Both devices should have a working Tunnelbun connection.
+    </p>
+    <form method="post" action="/rtc">{{template "csrf" .}}<label>Network<select name="network" required>{{range
+                .Networks}}<option value="{{.ID}}" {{if eq .ID $.Selected}}selected{{end}}>{{.Label}}</option>{{end}}</select></label>{{if
+        .Networks}}<button>Create room</button>{{else}}<p>No authorised networks. {{if .Admin}}<a href="/start?goal=peer">Set up a private network first.</a>{{else}}Request access from your administrator.{{end}}</p>{{end}}</form>
+</article>
+<article>
+    <h2>How it works</h2>
+    <p>Chat, voice and video travel through WebRTC. Tunnelbun exchanges connection descriptions only. No messages or
+        recordings are stored. A room is limited to two browser sessions and expires after four hours or 15 minutes of
+        inactivity while waiting for a peer, or two minutes once both have joined.</p>
+    <p>{{if .TURNEndpoint}}Self-hosted STUN/TURN: <code>{{.TURNEndpoint}}</code>. Configured, not
+        allocation-tested.{{else}}STUN/TURN is not configured; direct connectivity only. An administrator can run
+        <code>make turn-setup</code> and restart the controller.{{end}} {{if .Admin}} <a href="/relay">Manage and test
+            the relay</a>.{{end}} Browser-selected routing is not proof of WireGuard transport.</p>
+</article>
+{{else}}<section id="rtc" data-room="{{.RoomID}}" data-csrf="{{.CSRF}}">
+    <article>
+        <h2>Invite your peer</h2>
+        <p>Network: <strong>{{.Network}}</strong>. Share only with the intended participant. They must sign in with an
+            authorised account (access group: <code>tunnelbun-{{.Network}}</code>, or administrator). The room link does
+            not grant network access.</p><label>Room link<input readonly value="{{.Invite}}"></label>
+        <p class="muted">Both participants select their media preferences before joining. Camera and microphone are off
+            by default. You can join with text only. If media permission is denied, check browser and operating-system
+            permissions or retry without media. Trust the Tunnelbun CA rather than bypassing a certificate warning.</p>
+        {{if .TURNEndpoint}}<p class="muted">STUN/TURN endpoint: <code>{{.TURNEndpoint}}</code>. Both devices must reach
+            it.</p><label class="check"><input id="rtc-relay" type="checkbox"> Relay only (test TURN; select on both
+            devices before joining)</label>{{end}}<div class="actions"><label class="check"><input id="rtc-audio"
+                    type="checkbox"> Microphone</label><label class="check"><input id="rtc-video" type="checkbox">
+                Camera</label><button id="rtc-join" type="button">Join room</button><button id="rtc-leave" type="button"
+                class="quiet" disabled>Leave</button></div>
+        <p id="rtc-status" role="status" aria-live="polite">Not connected</p>
+        <p id="rtc-path" class="muted"></p><noscript>
+            <p>Calls and live peer messages require JavaScript. Other Tunnelbun pages do not.</p>
+        </noscript>
+    </article>
+    <div class="rtc-media">
+        <article>
+            <h2>Your camera</h2><video id="rtc-local" autoplay muted playsinline></video>
+        </article>
+        <article>
+            <h2>Peer media</h2><video id="rtc-remote" autoplay playsinline controls></video>
+        </article>
+    </div>
+    <article>
+        <h2>Peer messages</h2>
+        <div id="rtc-log" class="chat-log" role="log" aria-live="polite">
+            <p class="muted">Messages appear here after the encrypted connection is established.</p>
+        </div>
+        <form id="rtc-chat"><label>Message<input id="rtc-text" maxlength="2000" autocomplete="off"
+                    disabled></label><button id="rtc-send" disabled>Send message</button></form>
+    </article>
+</section>
+<script src="/rtc-client.js" defer></script>{{end}}{{template "foot" .}}

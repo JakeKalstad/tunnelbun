@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh Tunnelbun DNS rules periodically
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=2min
+Unit=tunnelbun-dns-refresh.service
+
+[Install]
+WantedBy=timers.target

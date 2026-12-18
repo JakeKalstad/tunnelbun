@@ -1,0 +1,8 @@
+[Unit]
+Description=Refresh Tunnelbun DNS policy
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/tunnelbun/dns.env
+ExecStart=/usr/local/sbin/tunnelbun-dns-refresh

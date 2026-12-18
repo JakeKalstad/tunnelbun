@@ -1,0 +1,22 @@
+[Unit]
+Description=Tunnelbun control plane
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=tunnelbun
+Group=tunnelbun
+EnvironmentFile=/etc/tunnelbun/control.env
+ExecStart=/usr/local/bin/tunnelbun
+Restart=on-failure
+RestartSec=5s
+StateDirectory=tunnelbun
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

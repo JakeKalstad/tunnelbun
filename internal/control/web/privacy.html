@@ -1,0 +1,27 @@
+{{template "head" .Layout}}
+<div class="heading">
+    <div><h1>Data retention</h1><p class="muted">Choose how much application activity is retained.</p></div>
+    <span class="status-pill">{{if .ZDR}}Controller ZDR configured{{else}}Standard{{end}}</span>
+</div>
+<div class="cards">
+    <article>
+        <h2>Standard</h2>
+        <p>Keep operational diagnostics, rolling DNS observations and application data for troubleshooting and reviewing work.</p>
+    </article>
+    <article>
+        <h2>Zero data retention (ZDR)</h2>
+        <p>Disable controller trace export and DNS observations. Updated gateways stop writing query logs when their resolver configuration refreshes. Choose ZDR for new AI workloads to disable output logs, disable swap, use temporary memory-backed storage, restrict vLLM network access, and activate native Pipkin retention.</p>
+        <p>On the controller, edit the existing configuration:</p>
+        <pre>sudoedit /etc/tunnelbun/control.env</pre>
+        <p>Set <code>TUNNELBUN_RETENTION=zdr</code> (or <code>standard</code> to restore ordinary operation), then run:</p>
+        <pre>sudo systemctl restart tunnelbun.service</pre>
+        <p>Upgrade each gateway, then set <code>TUNNELBUN_RETENTION=zdr</code> in <code>/etc/tunnelbun/dns.env</code> for local fail-closed enforcement and run <code>sudo systemctl start tunnelbun-dns-refresh.service</code>. Confirm its resolver configuration contains no log-queries directive.</p>
+    </article>
+</div>
+<article>
+    <h2>What remains</h2>
+    <p>Device enrolments, keys, network rules, identity records, security audit events and workload deployment metadata must remain persistent. Prior journals, backups and application directories are not erased. DNS upstreams, peer applications, swap, hypervisors and external providers have their own retention policies. ZDR is scoped to the features above, not a guarantee of forensic erasure or third-party compliance.</p>
+    <p>Use dedicated hosts with swap disabled or a zero-swap cgroup (encrypted swap alone does not satisfy the strict preflight). Verify managed host controls with <code>sudo tunnelbunctl agent-vpn zdr-status NAME</code>; check Pipkin with <code>pipkin --retention-status</code> inside its generated scope. Kubernetes requires live node and CNI verification. Review historical data separately. Existing workloads are not automatically converted.</p>
+    <a class="button" href="/quickstart-ai">Deploy a private AI workload</a>
+</article>
+{{template "foot" .Layout}}

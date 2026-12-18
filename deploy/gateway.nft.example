@@ -1,0 +1,32 @@
+# EXAMPLE ONLY: adapt to your actual interface, addresses and existing firewall.
+# Use a dedicated trusted gateway. Do not flush or replace your existing ruleset.
+# Input firewall must separately permit WireGuard UDP 51820 from intended clients
+# and TCP/UDP 53 from bun0 only. Do not expose DNS to the WAN.
+define mesh_if = "bun0"
+define lan_if = "eth0"
+define mesh_net = 10.203.2.0/24
+define lan_net = 192.168.50.0/24
+
+table inet tunnelbun_forward {
+    chain forward {
+        type filter hook forward priority -5; policy accept;
+        iifname $mesh_if oifname $mesh_if ip saddr $mesh_net ip daddr $mesh_net accept
+        iifname $mesh_if oifname $lan_if ip saddr $mesh_net ip daddr $lan_net accept
+        iifname $lan_if oifname $mesh_if ip saddr $lan_net ip daddr $mesh_net ct state established,related accept
+        iifname $mesh_if drop
+        oifname $mesh_if drop
+    }
+    chain input {
+        type filter hook input priority -5; policy accept;
+        iifname $mesh_if ip saddr $mesh_net udp dport 53 accept
+        iifname $mesh_if ip saddr $mesh_net tcp dport 53 accept
+        iifname != $mesh_if ip daddr 10.203.2.1 udp dport 53 drop
+        iifname != $mesh_if ip daddr 10.203.2.1 tcp dport 53 drop
+    }
+}
+table ip tunnelbun_nat {
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        oifname $lan_if ip saddr $mesh_net ip daddr $lan_net masquerade
+    }
+}

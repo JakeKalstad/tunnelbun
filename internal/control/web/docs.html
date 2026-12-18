@@ -1,0 +1,377 @@
+{{template "head" .Layout}}<p class="muted">Administrators: <a href="/capabilities">Gateway capabilities</a> provides
+    guided configuration and verification. Run <code>make doctor</code> for compact host health, or
+    <code>make doctor VERBOSE=1</code> for full details.</p>
+<div class="doc">{{if not .Topic}}<p class="eyebrow">Tunnelbun handbook</p>
+    <h1>Documentation</h1>
+    <p>Everything needed to connect, administer and troubleshoot your private networks. These guides are bundled with
+        the controller and work without internet access.</p>
+    <form class="filters" method="get" action="/docs"><label>Find a guide<input name="q" type="search"
+                value="{{.Query}}" placeholder="e.g. Android, DNS, LDAP"></label><button>Search</button><a
+            href="/docs">Clear</a></form>
+    <div class="cards doc-links">{{range .Topics}}<article>
+            <h2><a href="/docs/{{.ID}}">{{.Title}}</a></h2>
+            <p>{{.Summary}}</p>
+        </article>{{else}}<p>No guides match. <a href="/docs">View all guides</a>.</p>{{end}}</div>{{else}}<p
+        class="breadcrumb"><a href="/docs">Documentation</a> / {{.Title}}</p>
+    <h1>{{.Title}}</h1>
+    {{if eq .Topic "agents"}}
+    <p>Managed execution hosts report the actual systemd state of locally provisioned workloads. Only administrators can register hosts or request lifecycle changes.</p>
+    <h2>1. Prepare your agent</h2>
+    <p>Deploy a persistent workload using <a href="/connect?platform=agent">the agent setup wizard</a>. Use a restricted VPN network and grant only the services required by the application.</p>
+    <h2>2. Register the host</h2>
+    <p>Open <a href="/agents">Agents</a> and register the execution machine. Securely retain the one-time host ID and token. Transfer the public controller CA and verify its fingerprint.</p>
+    <h2>3. Enable local reconciliation</h2>
+    <p>Follow <code>docs/execution-host.md</code> in the source checkout to install the polling service and configure a root-owned allowlist of workloads. Only named, locally provisioned workloads may be controlled.</p>
+    <h2>4. Manage your workloads</h2>
+    <p>Return to Agents to see reported systemd state. Start and Stop set the desired state; refresh after the next successful poll. An unknown state means the controller has no recent report.</p>
+    <p>Revoking a host disables future management but does not stop existing workloads. Application health and GPU enforcement require separate verification.</p>
+    {{else if eq .Topic "start"}}<aside class="notice"><strong>Fresh local installation</strong>
+        <p>On a trusted Debian/Ubuntu systemd host, extract the source and run this as your normal sudo-capable user:
+        </p>
+        <pre>./deploy/quickstart.sh</pre>
+        <p>Already have Go 1.23+, Make and Python 3? Use <code>make install</code>. The installer installs missing
+            networking tools, builds binaries and bundles, verifies the mDNS hostname, prompts for an admin password and
+            starts native HTTPS. Open the printed .local URL. Trust the public CA at
+            <code>/usr/local/share/tunnelbun/ca.crt</code> after verifying its fingerprint. Allow HTTPS only from your
+            trusted LAN if your firewall blocks it.</p>
+    </aside>
+    <h2>1. Configure your gateway</h2>
+    <p>Sign in as admin. Open <a href="/networks">Networks</a>, choose or create a network, then Guided setup.
+        Install and approve the laptop agent, assign the gateway, select the detected LAN, enable DNS/discovery and run
+        Apply, then Verify. The laptop is now enrolled. Do not configure a second agent on the same interface.</p>
+    <h2>2. Connect Android or PC</h2>
+    <p>When local gateway readiness is reported, open <a href="/connect">Connect a device</a>. Download the WireGuard
+        configuration on your device or scan the private configuration QR in WireGuard from another screen. An
+        invitation QR only opens web onboarding. Verify the first handshake and transfer counters, then check <a
+            href="/dns">DNS protection</a>.</p>
+    <h2>3. Maintain</h2>
+    <pre>make status
+make doctor
+make upgrade
+make reset-password</pre>
+    <p>Upgrade preserves state; restart a foreground development controller afterwards. Development uses
+        <code>make dev</code> with the advertised mDNS name. Stop a development controller before password recovery. Do
+        not use uninstall unless you intend to erase all Tunnelbun credentials. See the source QUICKSTART.md for the
+        full workflow.</p>
+    <p><a href="/docs/local">Local HTTPS and discovery</a> · <a href="/docs/troubleshoot">Troubleshooting</a></p>
+    {{else if eq .Topic "local"}}<p>Local mode exposes Tunnelbun on a stable HTTPS origin, using the system's mDNS
+        hostname or a reserved LAN IPv4 or IPv6 ULA address. The dashboard, OIDC issuer, invitations and activation
+        links all use that same origin. No reverse proxy is needed.</p>
+    <h2>1. Start local HTTPS</h2>
+    <pre>sudo apt install avahi-daemon avahi-utils qrencode
+sudo systemctl enable --now avahi-daemon
+# Keep the default LAN_HOST (your host's short name + .local)
+# or set LAN_HOST to the name configured in Avahi.
+unset BASE_URL LISTEN_ADDR
+export LOCAL_MODE=true
+export LAN_PORT=8443
+./bin/tunnelbun</pre>
+    <p>Use the exact address printed at startup, such as https://tunnelbun.local:8443. If using a custom name, configure
+        Avahi's host-name accordingly, then verify it resolves from another device. If mDNS is unavailable, choose a
+        reserved LAN IP using LAN_HOST instead (e.g. 192.168.1.50). This changes the issuer, so choose before enrolling
+        devices or integrating applications. No unauthenticated HTTP login is exposed on the LAN. Restrict TCP 8443 and
+        mDNS UDP 5353 to the intended network; guest Wi-Fi isolation and VLANs can prevent discovery.</p>
+    <h2>2. Trust the private CA once</h2>
+    <p>Tunnelbun creates a persistent CA at data/tls/authority.json and exports only its public certificate at
+        data/tls/ca.crt (relative to STATE_FILE by default). Transfer ca.crt from the administrator using a trusted
+        channel. Compare the SHA-256 certificate fingerprint logged on startup. On Android, search Settings for Install
+        CA certificate; on PCs, use the operating system/browser's trusted CA settings. Only install a CA you control
+        and trust. Do not bypass browser certificate errors. Some Android apps do not trust user-added roots; the
+        official WireGuard tunnel itself does not require this CA.</p>
+    <pre>openssl x509 -in data/tls/ca.crt -noout -fingerprint -sha256</pre>
+    <p>For a managed Linux node, use the exported public CA with tunnelbunctl join -ca /path/to/ca.crt. The agent saves that
+        certificate for future connections. Never distribute authority.json. Back it up privately alongside the identity
+        and network state.</p>
+    <h2>3. Share a setup link</h2>
+    <p>Visit <a href="/onboarding">Invite &amp; onboard</a> from the configured HTTPS address. QR and setup links use
+        the stable LAN origin. The target device must be able to resolve and reach it. For a local gateway, use the
+        gateway's reachable LAN IPv4 or bracketed IPv6 address and UDP port when enrolling; the HTTPS controller address
+        and WireGuard endpoint are separate.</p>
+    <h2>Beyond the LAN</h2>
+    <p>mDNS is local-link discovery, not a VPN relay or a multicast bridge. For travel, remote invitations or a mixed
+        local/remote deployment, prefer a stable real DNS name and publicly trusted TLS with split DNS or suitable
+        routing. A change of issuer requires updating OIDC clients and reconfiguring or re-enrolling managed agents. See
+        <a href="/docs/deploy">deployment</a>.</p>
+    {{else if eq .Topic "onboarding"}}<h2>Invite a user</h2>
+    <ol>
+        <li>Open <a href="/onboarding">Invite &amp; onboard</a> as administrator.</li>
+        <li>Choose one network, optionally restrict the username, and choose an expiry. Create the invitation.</li>
+        <li>Share the link privately or let the recipient scan the QR with their camera. The link is shown once.</li>
+        <li>The recipient creates an account or signs in with an existing account, explicitly accepts, and continues to
+            device setup.</li>
+    </ol>
+    <p>Each invitation is single-use and grants only the chosen network's access group. A username restriction does not
+        verify a new user's real-world identity. Invitation links are secrets. Disable access logging for credential
+        URLs and use HTTPS. Revoke pending invites from the history; accepted memberships must be removed in Identity
+        &amp; access.</p>
+    <h2>Connect an existing user or another device</h2>
+    <p>Choose a network under Invite &amp; onboard and show its reusable setup link and QR. No access is granted by this
+        link: the user must sign in and already belong to the network. The link opens that network directly. On the same
+        phone, download a WireGuard configuration; on a different screen, scan the private configuration QR from inside
+        WireGuard. These are distinct from the onboarding QR, which opens a browser.</p>
+    <h2>Requirements</h2>
+    <pre>sudo apt install qrencode</pre>
+    <p>Install this on the controller for both types of QR codes. Links and file downloads work without it. A configured
+        reachable gateway is necessary for static WireGuard imports; managed Linux agents can join direct meshes. Linux
+        activation links prefill the short device code, but the user must still review and approve the device. No native
+        mobile app or auto-install is required; the OS VPN permission is still mandatory.</p><a class="button"
+        href="/onboarding">Open onboarding</a>
+    {{else if eq .Topic "connect"}}<h2>Phone, tablet or television</h2>
+    <ol>
+        <li>Install the official <a href="https://www.wireguard.com/install/">WireGuard client</a> (check your device's
+            app store).</li>
+        <li>Sign into <a href="/connect">Connect a device</a>. Choose a network with a configured gateway and enter a
+            device name.</li>
+        <li>Download and import the configuration, or scan the QR from another screen if the controller has qrencode
+            installed. Approve the operating system's VPN permission.</li>
+        <li>Switch on the tunnel. Test access to an allowed overlay address or service.</li>
+    </ol>
+    <p>Every export creates a new enrolment. Configurations and QR codes contain private keys; never share them. Delete
+        downloaded files after import. Use <a href="/my-devices">My devices</a> to revoke a lost device. Static clients
+        do not receive policy or endpoint changes automatically: revoke and export a replacement when needed.</p>
+    <h2>Managed Linux device</h2>
+    <p>Run tunnelbunctl join, then enter the code at <a href="/activate">Activate a code</a>. Review the device name, network
+        and key before approving. Codes expire after ten minutes.</p>
+    <h2>Chromecast and IoT</h2>
+    <p>See the dedicated <a href="/docs/chromecast">Chromecast and Google TV guide</a> to choose the correct setup.
+        Remote Cast discovery is not implemented. Native Tunnelbun Android and TV clients are not yet supplied.</p>
+    {{else if eq .Topic "networks"}}<p>Networks are independent dual-stack IPv4/IPv6 overlays. Ordinary networks permit
+        communication between enrolled peers. On a fresh network with a verified managed gateway, administrators can
+        enable restricted mode under <a href="/access-policy">Network access</a> before enrolling additional devices,
+        then grant individual TCP/UDP services. Live firewall enforcement must be verified before relying on those
+        restrictions.</p>
+    <ol>
+        <li>Open <a href="/networks">Networks</a> and expand Create a network.</li>
+        <li>Choose a stable lowercase ID and friendly display name. Blank CIDR allocates an unused /24; custom canonical
+            private IPv4 /16–/30 ranges are accepted. A random persistent IPv6 ULA /64 is allocated automatically unless
+            you specify a non-overlapping fd00::/8 /64.</li>
+        <li>Open Identity &amp; access → Groups; create <code>tunnelbun-&lt;id&gt;</code>. Assign it to users.
+            Administrators can access all networks.</li>
+        <li>Connect devices or select a gateway from the network detail page.</li>
+    </ol>
+    <p>Check for conflicts with all client LANs, Kubernetes pod/service ranges and routed networks. CIDR changes are
+        prohibited after the first enrolment. IDs cannot be reused after deletion. Revoke all devices before deleting a
+        network. Changing a display name does not interrupt connections.</p>
+    {{else if eq .Topic "linux"}}<p>Install the built Linux binaries on each host. Native WireGuard, iproute2 and root
+        privileges are required for interface configuration.</p>
+    <pre>sudo apt install wireguard-tools iproute2
+sudo install -m 0755 bin/tunnelbunctl /usr/local/bin/
+sudo tunnelbunctl join -server https://vpn.example.com -network home
+# Approve the code in your browser
+sudo tunnelbunctl up</pre>
+    <p>Use your actual HTTPS controller and network ID. For a reachable host, add <code>-endpoint IP:51820</code> to
+        join; use a numeric IP with a UDP port. For a durable service install deploy/tunnelbunctl.service, run systemctl
+        daemon-reload and enable it. Use distinct state files, interfaces and UDP ports for multiple instances. Never
+        share the private state file.</p>
+    <p>The agent reconciles peers periodically. By default it removes the tunnel after five minutes without the
+        controller. Use <code>sudo tunnelbunctl down</code> to remove a stopped agent's interface.</p>
+    {{else if eq .Topic "chromecast"}}<p>Start by identifying your device. A Chromecast with Google TV or Google TV
+        Streamer has an on-screen app store; an original Chromecast, Ultra or Audio is managed through Google Home and
+        cannot install a VPN app.</p>
+    <h2 id="google-tv">Google TV and Android TV</h2>
+    <ol>
+        <li>Open <a href="/connect">Connect a device</a> on your phone or computer. Choose a network with a reachable
+            gateway.</li>
+        <li>On the television, search its Play Store for WireGuard. If the app is unavailable or its import screen does
+            not work on the TV, use the LAN gateway method below.</li>
+        <li>Generate a unique TV configuration on Tunnelbun; transfer the .conf file securely using a supported local
+            file-transfer method or USB. Do not share the configuration or reuse a phone's configuration. A TV generally
+            cannot scan a QR code itself.</li>
+        <li>Import the configuration, approve VPN permission if prompted, enable the tunnel and delete the transferred
+            file. Existing configs must be replaced if the gateway or DNS policy address changes.</li>
+    </ol>
+    <h2 id="classic">Original Chromecast, Ultra, Audio and other appliances</h2>
+    <ol>
+        <li>Keep the streaming device connected to its normal home LAN. It does not receive its own Tunnelbun identity
+            or tunnel.</li>
+        <li>Put a dedicated Linux gateway on the same LAN. In <a href="/networks">Networks</a>, open your network and
+            select Guided setup. Use the gateway's reachable IP:UDP port and the actual LAN CIDR, e.g. 192.168.50.0/24.
+        </li>
+        <li>Complete gateway forwarding configuration and connect your phone or computer. Test a known LAN service using
+            its IP address.</li>
+        <li>For ordinary casting keep your sender and receiver on the same local Wi-Fi. If discovery fails, check client
+            isolation and local network permissions. Do not disable isolation on an untrusted guest network.</li>
+    </ol>
+    <h2>What works and what does not</h2>
+    <p>Tunnelbun routes IPv4 and IPv6 unicast traffic. Enable LAN discovery in Guided setup, select the actual LAN
+        interface and advertise its IPv4 and/or IPv6 prefix. The gateway uses mDNS/DNS-SD and SSDP to discover services;
+        open the network’s Discover LAN devices page or run <code>sudo tunnelbunctl discover</code> on a managed peer. The
+        inventory expires after three minutes and only includes routed addresses. For experimental native mDNS discovery
+        at a remote site, run <code>sudo tunnelbunctl mdns-proxy -lan-interface enp3s0 -trust-lan</code> on an enrolled Linux
+        client, replacing the interface with the actual trusted local LAN. It re-advertises resolved mDNS services with
+        synthetic names; it does not forward arbitrary multicast or SSDP frames. This exposes service metadata to
+        everyone on that local LAN, so never use on public or guest Wi-Fi. The sender must also have a route to the
+        advertised remote address, e.g. its own VPN. Google Cast and streaming compatibility still require device
+        testing. Local controller mDNS is separate. The streaming device usually fetches media itself. An enrolled
+        phone's VPN does not automatically tunnel or filter the TV's internet traffic.</p>
+    <h2>Ad blocking</h2>
+    <p>DNS filtering applies to clients using the overlay DNS resolver. Classic Chromecast devices on the LAN do not
+        automatically use that resolver; whole-house DHCP/DNS and exit routing are not part of this release. DNS
+        blocking cannot reliably remove video ads or DNS bypasses.</p>
+    <p><a href="https://support.google.com/chromecast/answer/3006709">Google Cast setup and troubleshooting</a> · <a
+            href="/docs/gateway">Gateway guide</a> · <a href="/docs/dns">DNS guide</a></p>
+    {{else if eq .Topic "gateway"}}<aside><strong>Gateway readiness:</strong> the Connect page shows whether an eligible
+        gateway is enrolled, assigned, configured and locally ready. Select the suggested enrolled agent, or repair its
+        endpoint without re-enrolling. Use reported LAN prefixes only for the trusted subnet you intend to expose.
+        Apply, then Verify automatically chooses an interface only when all advertised prefixes match exactly one active
+        interface. A fresh report is not proof of reachability from your phone. Refresh after applying the settings.
+    </aside>
+    <aside>Recommended: open <a href="/networks">Networks</a>, select your network and choose Guided setup. The wizard
+        generates installation and firewall commands from your real network, gateway and TLS settings. Manual
+        configuration below remains available.</aside>
+    <p>A gateway is a trusted Linux hub. Standard WireGuard clients require a reachable hub because automatic NAT
+        traversal and opaque relay fallback are not available.</p>
+    <pre>sudo tunnelbunctl join -server https://vpn.example.com -network home -name home-gateway -endpoint 203.0.113.10:51820
+sudo tunnelbunctl up</pre>
+    <p>Replace the example endpoint with a reachable numeric IP. Approve the code, then select this node in Networks →
+        your network → Gateways. Optionally advertise a non-overlapping LAN subnet such as 192.168.50.0/24.</p>
+    <h2>Forwarding and firewall</h2>
+    <p>Adapt <code>deploy/gateway.nft.example</code> to your interfaces, overlay and LAN; integrate it with your
+        existing firewall. Permit the WireGuard UDP port and only the forwarding you intend. Configure LAN return routes
+        or scoped masquerading. After firewall configuration, enable IPv4 forwarding with
+        <code>sudo sysctl -w net.ipv4.ip_forward=1</code>. Do not blindly flush rules.</p>
+    <p>The gateway decrypts and re-encrypts forwarded packets, so it must be trusted. The guided setup enables IPv4 and
+        IPv6 forwarding and scoped LAN masquerading. The optional LAN discovery scanner inventories mDNS and SSDP. It
+        does not configure DHCP or full internet exit routing. Test actual connectivity before distributing
+        configurations.</p>
+    {{else if eq .Topic "dns"}}<aside class="notice"><strong>V11: Verify your protection</strong>
+        <p>Open <a href="/dns">DNS protection</a> for rolling five-minute observed queries, local blocks, forwarded and
+            cached queries, list age and active rules. The gateway fetches StevenBlack unified hosts daily over HTTPS; a
+            failed fetch retains the last valid list. Starter rules apply when no list is cached.</p>
+        <p>On the gateway, <code>sudo tunnelbunctl dns-report</code> uploads a fresh snapshot. The timer does this
+            automatically every two minutes. On a Linux laptop using systemd-resolved, managed clients try to apply
+            overlay DNS automatically; if the laptop is the gateway, run <code>sudo tunnelbunctl dns-local -persist</code> after the
+            resolver starts. <code>sudo tunnelbunctl dns-local -off</code> reverts it.</p>
+        <p>DNS query logging is enabled in the gateway journal; domain names and client IPs remain on that host unless
+            you opt in to domain-name snapshots via TUNNELBUN_DNS_REPORT_NAMES=true in /etc/tunnelbun/dns.env. Set
+            TUNNELBUN_DNS_LOG_QUERIES=false to disable collection. The controller retains snapshots in memory only.
+            Browser secure DNS and Android Private DNS may bypass filtering.</p>
+    </aside>
+    <p>Tunnelbun sends DNS filtering policy to a gateway running dnsmasq. The supplied timer updates the configuration
+        every two minutes. A small bundled domain list is included.</p>
+    <pre>sudo apt install dnsmasq-base dnsutils
+sudo install -d -m 0750 /etc/tunnelbun
+sudo install -m 0755 deploy/tunnelbun-dns-refresh /usr/local/sbin/
+sudo install -m 0644 deploy/tunnelbun-dns*.service deploy/tunnelbun-dns-refresh.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo tunnelbunctl wait-tunnel
+sudo systemctl start tunnelbun-dns-refresh.service
+sudo systemctl enable --now tunnelbun-dns.service tunnelbun-dns-refresh.timer</pre>
+    <p>First enable DNS protection and save the gateway in Guided setup. Open Verify or the DNS capability for the generated, gateway-specific instructions (no checkout required). The commands above are the manual alternative from a checkout on the designated gateway. Restrict TCP/UDP 53 to the authorised overlay interfaces; verify the resolver before using it on clients. Add block and allow domains in the network detail page; exceptions
+        take precedence. Set optional TUNNELBUN_BLOCKLIST, TUNNELBUN_ALLOWLIST and TUNNELBUN_DNS_UPSTREAM in
+        /etc/tunnelbun/dns.env; the default upstream is ordinary DNS to Quad9.</p>
+    <p>New static exports include the DNS address; reissue old ones. Linux resolver changes are manual (e.g. resolvectl
+        dns bun0 followed by resolvectl domain bun0 '~.'). Whole-house DNS requires configuring your router or LAN
+        resolver separately. Stop the resolver when removing its gateway.</p>
+    <p>DNS blocking cannot reliably remove YouTube video ads, first-party ads or traffic using encrypted/private DNS
+        that bypasses the configured resolver. No TLS interception is performed.</p>
+    {{else if eq .Topic "identity"}}<h2>Accounts and groups</h2>
+    <p>Use <a href="/identity">Identity &amp; access</a> to create local users, set passwords, disable accounts and
+        assign groups. tunnelbun-admins grants administration; tunnelbun-&lt;network-id&gt; grants that network. Disabling
+        a user or removing network access revokes affected managed enrolments on reconciliation.</p>
+    <h2>OpenID Connect</h2>
+    <p>Register an application with its exact redirect URI. Choose public for clients that cannot keep secrets,
+        otherwise confidential. The provider supports authorization code with PKCE S256, short-lived RS256 ID tokens and
+        groups claims. Client secrets are shown once. Store them securely.</p>
+    <p><a href="/.well-known/openid-configuration">Discovery metadata</a> · <a href="/oidc/jwks">JWKS</a> · <a
+            href="https://openid.net/specs/openid-connect-core-1_0.html">OIDC specification</a></p>
+    <h2>LDAP import</h2>
+    <p>Install ldap-utils and trusted CA certificates on the controller. Use LDAPS, a read-only bind account, a user
+        search base and filter. Set username attribute uid for typical OpenLDAP or sAMAccountName for AD. Test before
+        importing. Only direct memberOf groups are imported. Local passwords must be set for imported users; live LDAP
+        authentication and nested groups are not supported. Bind credentials are not stored.</p>
+    <p>No MFA, refresh tokens or signing-key rotation yet. This issuer has not undergone independent security review or
+        OIDC certification.</p>
+    {{else if eq .Topic "rtc"}}<p>Open <a href="/rtc">Messages &amp; calls</a>, choose an authorised network and create
+        a room. Share its link with one other authorised user (or a second device with a separate login session). Both
+        devices must explicitly join. Enable microphone or camera before joining if wanted; chat-only works without
+        either. Trusted HTTPS is required for browser media access.</p>
+    <h2>Direct connection and troubleshooting</h2>
+    <p>The controller exchanges SDP only; WebRTC encrypts messages and media. Rooms expire after four hours or after 15
+        minutes of inactivity while waiting for a peer, or two minutes without a participant polling once both have
+        joined. No messages are stored. Optional private STUN/TURN is available via coturn: install coturn and nftables,
+        run <code>make turn-setup</code> (detects the active bun0 IPv4; see <a href="/relay">relay administration</a>),
+        restart the controller, and run <code>make turn-check</code>. This checks STUN only. Permit TCP and UDP 3478
+        from the intended mesh interface, then select Relay only on both devices in a new room to test allocation and
+        media. The relay is restricted to relay-to-relay traffic on one private IPv4 address; do not expose it to the
+        internet. A reachable browser ICE candidate is required; some Android browsers hide or omit VPN candidates. A
+        successful WireGuard handshake does not guarantee WebRTC success, and the browser may use a different reachable
+        interface. Check both devices, media permission and the peer connection status. If permission is denied, allow
+        microphone/camera in browser site settings and OS settings; verify the CA is trusted, or join without media.
+        Signaling errors identify the HTTP status separately. Explicit Leave closes the room. Closing or navigating away
+        from a tab no longer immediately deletes the room; inactivity limits still apply. A 403 means your account lacks
+        network access; a 404 indicates an invalid or unavailable room. If the controller restarted, request a new link.
+        Use a new room after leaving or after interrupted negotiation.</p>
+    <p>The room link is not a network invitation. Only members of the selected network can join; keep links private.
+        Account changes are checked during signaling. This is not a separately verified identity-to-media cryptographic
+        binding.</p>{{else if eq .Topic "kubernetes"}}<p>Open <a href="/clusters">Kubernetes</a>, choose a host and run
+        <code>sudo tunnelbunctl cluster-report</code> to report prerequisite versions, existing routes, cluster inventory and
+        readiness. Enable the optional local reporting timer if desired. The controller never accesses Docker directly.
+        Generate a setup script after choosing available CIDRs. Download it and run
+        <code>bash "$HOME/Downloads/tunnelbun-k3d.sh"</code> on the selected host (adjust the path if needed). If copying
+        instead, copy the complete block; errors are isolated in a child Bash and report the failed stage. The script
+        checks host and Docker routes, publishes the container API on loopback and installs a TLS passthrough proxy
+        bound to the enrolled WireGuard interface. It adds an overlay TLS SAN and keeps kubeconfig private on the host.
+        Upgrade the agent first. It does not run Docker on the controller or create a multi-host cluster. Verify that
+        non-mesh clients cannot reach the published API; configure host INPUT firewall policy and Kubernetes RBAC
+        separately. Use Docker 28 or later. Removing Tunnelbun removes the proxy units but deliberately leaves Docker
+        clusters and their workloads intact.</p>
+    <p>Tunnelbun can provide a private host-to-host network and issue OIDC user tokens. Install the managed agent on
+        each host independently of Kubernetes to avoid circular bootstrap dependencies. Choose a non-overlapping
+        overlay, pod and service CIDR. A CNI is still required.</p>
+    <h2>API authentication</h2>
+    <p>Register an OIDC public client with the redirect URI required by your kubectl login tool. Example API server
+        flags (check your Kubernetes version):</p>
+    <pre>--oidc-issuer-url=https://vpn.example.com
+--oidc-client-id=kubernetes
+--oidc-username-claim=sub
+--oidc-groups-claim=groups
+--oidc-groups-prefix=tunnelbun:</pre>
+    <p>Create explicit RBAC bindings for approved groups; VPN membership does not automatically grant Kubernetes
+        permissions. Use a trusted HTTPS issuer reachable by the API server. See the <a
+            href="https://kubernetes.io/docs/reference/access-authn-authz/authentication/#openid-connect-tokens">Kubernetes
+            authentication guide</a>. Test separately before moving an existing cluster.</p>
+    {{else if eq .Topic "deploy"}}<h2>Deployment checklist</h2>
+    <ol>
+        <li>Build and run make test and make vet using your Go toolchain.</li>
+        <li>Use a dedicated service account and private state directory; adapt deploy/tunnelbun.service and
+            deploy/tunnelbun.env.example.</li>
+        <li>Use the supplied reverse proxy example with a valid TLS certificate, stable BASE_URL and a loopback
+            controller listener. Restrict access and rate-limit requests at ingress. Do not log sensitive request data.
+        </li>
+        <li>Remove the bootstrap password file after first login.</li>
+        <li>Back up state.sqlite3, its initialization marker and the CA while the single controller is stopped, and keep
+            backups encrypted. Identity state contains the signing key and password hashes.</li>
+        <li>Use make upgrade on the controller/agent host; restart any foreground controller and upgrade other managed
+            agents from Guided setup. Test restores before deployment.</li>
+    </ol>
+    <p>Sessions and pending device codes are lost on controller restart. Storage is single-instance transactional
+        SQLite, not a distributed database. Pre-release JSON state is not migrated. Production release gates include
+        independent OIDC/security review and live WireGuard, firewall, mobile and DNS tests. Do not treat the bundled
+        configuration examples as a complete hardened firewall.</p>
+    {{else if eq .Topic "troubleshoot"}}<h2>Gateway setup or CA error</h2>
+    <p>Use the current guided installation script from your authenticated HTTPS dashboard. Its public CA is embedded and
+        checked via HTTPS before the agent download. Verify the fingerprint separately. If a device is already enrolled,
+        use Gateway host → Upgrade an existing Linux agent rather than joining again. The upgrade migrates the standard
+        V9 agent state into <code>/var/lib/tunnelbun-agent</code> to avoid sharing the controller state directory. Stop
+        manually launched agents before upgrading. For custom service/state paths, migrate manually.</p>
+    <h2>Device cannot connect</h2>
+    <p>Check network permission, gateway address, UDP forwarding and firewalls. Inspect <code>sudo wg show</code> for
+        handshakes and <code>ip route</code> for conflicting routes. A fresh V10 health report shows local tunnel,
+        firewall, forwarding, DNS and recent handshake observations; none guarantees reachability from a particular
+        remote client. If both nodes are behind restrictive NAT, use a reachable gateway.</p>
+    <h2>Device code not found</h2>
+    <p>Codes expire after ten minutes or a controller restart. Run join again. Approve only a device you recognise.</p>
+    <h2>DNS fails</h2>
+    <p>On the gateway, inspect <code>systemctl status tunnelbun-dns</code> and
+        <code>journalctl -u tunnelbun-dns-refresh</code>. Check TCP/UDP 53, resolver binding and upstream reachability.
+        Temporarily disable DNS on your client if necessary; regenerate the exported configuration after changing
+        gateway DNS.</p>
+    <h2>Revocation and upgrades</h2>
+    <p>Managed peers remove revoked keys on a successful sync. Static peers cannot be forced to refresh independently.
+        Confirm gateway reconciliation, and do not reuse old private configurations. A revoked device should be enrolled
+        afresh. Refer to the repository README for detailed commands and current limitations.</p>{{end}}
+    <hr>
+    <nav class="doc-nav" aria-label="Related guides"><a href="/docs">All guides</a><a
+            href="/docs/troubleshoot">Troubleshooting</a><a href="/connect">Connect a device</a></nav>{{end}}
+</div>{{template "foot" .}}

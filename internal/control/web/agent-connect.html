@@ -1,0 +1,160 @@
+{{template "head" .Layout}}<p class="breadcrumb"><a href="/start?goal=agent{{if .Selected}}&amp;network={{.Selected}}{{end}}">Workload setup</a> / Deploy an agent</p>
+<div class="heading">
+    <div><img class="login-bun" src="/brand/bun-agent.svg" alt="" width="80" height="80">
+        <h1>Deploy an AI agent</h1>
+        <p class="muted">Run Hermes, vLLM or any Linux process inside its own VPN device.</p>
+    </div><a href="/automation">AI agents &amp; automation</a>
+</div>
+{{if .Admin}}<aside>Want Pipkin with a private model? <a href="/quickstart-ai{{if .Selected}}?network={{.Selected}}{{end}}">Use the AI quick-start wizard</a>.</aside>{{end}}
+<section class="wizard">
+    <nav class="platform-nav" aria-label="Agent setup stages"><a class="platform-option"
+            href="/connect?platform=agent&amp;step=profile&amp;namespace={{.AgentNamespace}}{{if .Selected}}&amp;network={{.Selected}}{{end}}"
+            {{if eq .AgentStep "profile" }}aria-current="page" {{end}}>Network</a>
+        <a class="platform-option" href="/connect?platform=agent&amp;step=runtime&amp;namespace={{.AgentNamespace}}{{if .Selected}}&amp;network={{.Selected}}{{end}}" {{if eq .AgentStep "runtime"}}aria-current="page"{{end}}>Runtime</a><a class="platform-option"
+            href="/connect?platform=agent&amp;step=run&amp;runtime={{.RuntimePath}}&amp;namespace={{.AgentNamespace}}{{if .Selected}}&amp;network={{.Selected}}{{end}}"
+            {{if eq .AgentStep "run" }}aria-current="page" {{end}}>Run agent</a><a class="platform-option"
+            href="/connect?platform=agent&amp;step=verify&amp;namespace={{.AgentNamespace}}{{if .Selected}}&amp;network={{.Selected}}{{end}}"
+            {{if eq .AgentStep "verify" }}aria-current="page" {{end}}>Verify</a></nav>
+    <div class="cards">
+        <article>{{if eq .AgentStep "profile"}}<h2>Choose a private network</h2>
+            <p>Each agent receives its own address. Choose a network with a ready gateway. For production isolation, ask
+                an administrator to prepare a fresh restricted network before enrolling agents.</p>{{range .Readiness}}
+            <p><strong>{{.Network.Label}} — {{.Title}}</strong>{{if not .Ready}} · {{.Detail}}{{if $.Admin}} <a
+                    href="/networks/{{.Network.ID}}/setup">Set up gateway</a>{{end}}{{end}}</p>{{end}}{{if .Networks}}
+            <form action="/connect" method="post">{{template "csrf" .Layout}}<input type="hidden" name="platform"
+                    value="agent">
+                <div class="form-grid"><label>Device name<input name="name" required maxlength="63"
+                            value="{{.Name}}"></label><label>Network<select name="network">{{range .Networks}}<option
+                                value="{{.ID}}">{{.Label}}</option>{{end}}</select></label></div><button name="format"
+                    value="conf">Download private agent profile</button>
+            </form>
+            <p>Keep the downloaded file private. If an agent needs name resolution, enable VPN DNS on its network first.
+            </p><a class="button quiet"
+                href="/connect?platform=agent&amp;step=runtime&amp;namespace={{.AgentNamespace}}{{if .Selected}}&amp;network={{.Selected}}{{end}}">Continue
+                to runtime setup →</a>{{else}}<p>{{if .Admin}}<a href="/start?goal=agent{{if .Selected}}&amp;network={{.Selected}}{{end}}">Prepare your workload network and gateway</a>.{{else}}Ask your administrator to prepare a network gateway.{{end}}</p>{{if
+            .OtherNetworks}}<a href="/connect?platform=agent">Choose another network</a>{{end}}{{end}}{{else if eq .AgentStep "runtime"}}
+            <h2>Choose how your agent will run</h2>
+            <p>Already installed Hermes in your home directory? Use interactive mode for development. For an unattended service, install a separate trusted system-wide runtime.</p>
+            <h3>Interactive mode</h3>
+            <p>Uses your existing Linux user account and runtime. Find the executable on the execution host:</p>
+            <pre>command -v hermes
+readlink -f "$(command -v hermes)"</pre>
+            <p>Do not change ownership of your home directory. Interactive mode isolates network routes, not your user files.</p>
+            <h3>Managed service</h3>
+            <p>Install a verified runtime using your package manager or a reviewed runtime bundle under <code>/opt</code> or <code>/usr/local</code>. For a Python runtime, install its dependencies into a dedicated system-owned virtual environment, not a copy or symlink of your home-directory launcher. Hermes' normal user install is not suitable as-is; consult its <a href="https://hermes-agent.nousresearch.com/docs/getting-started/installation">installation guide</a> for runtime prerequisites.</p>
+            <p>Check the chosen executable and any paths it needs before deploying. Root-owned dependencies must not be writable by ordinary users.</p>
+            <form method="get" action="/connect">
+                <input type="hidden" name="platform" value="agent">
+                <input type="hidden" name="step" value="runtime">
+                <input type="hidden" name="network" value="{{.Selected}}">
+                <input type="hidden" name="namespace" value="{{.AgentNamespace}}">
+                <label>Managed executable (absolute path)<input name="runtime" value="{{.RuntimePath}}" required></label>
+                <button class="quiet">Update command</button>
+            </form>
+            <pre>tunnelbunctl agent-vpn check-runtime {{.RuntimePath}}</pre>
+            <p>Configure the managed runtime for non-interactive use with its own service home and file-based credentials. A successful path check is not a compatibility test. A managed workload cannot reach ordinary internet services; arrange approved model access over the mesh.</p>
+            <a class="button" href="/connect?platform=agent&amp;step=run&amp;runtime={{.RuntimePath}}&amp;namespace={{.AgentNamespace}}{{if .Selected}}&amp;network={{.Selected}}{{end}}">Continue to deployment</a>
+            {{else if eq .AgentStep "run"}}<h2>Start on your Linux host</h2>
+            <details open>
+                <summary>Persistent restricted service (staging)</summary>
+                <p>Starts after reboot, with its own Linux identity and default-deny traffic rules. Requires a
+                    system-wide runtime installed in a root-owned directory. CPU-only by default, with no access to your home directory.
+                </p>
+                <pre>sudo tunnelbunctl agent-vpn deploy {{.AgentNamespace}} auto -- {{.RuntimePath}}</pre>
+                <p>Use the checked absolute runtime path. If automatic profile discovery fails or finds several profiles, replace <code>auto</code> with the actual downloaded <code>.conf</code> path in quotes. Add the runtime’s appropriate non-interactive command arguments. By default, only VPN DNS and loopback are
+                    allowed. Add <code>--allow ADDRESS/32</code> before <code>--</code> for each permitted mesh peer;
+                    add <code>--listen 8000</code> only if a server must accept TCP connections from permitted peers. On
+                    restricted networks the administrator must also grant the service in Network access.</p>
+                <details>
+                    <summary>Zero data retention mode</summary>
+                    <p>Add <code>--retention zdr</code> before <code>--</code> to configure a new managed workload with a temporary memory-backed home and no application stdout or stderr journal. Deployment metadata and credentials remain persistent; peer applications and previous data are outside this policy. <a href="/privacy">Retention guide</a>.</p>
+                </details>
+                <details>
+                    <summary>Run a managed NVIDIA inference service</summary>
+                    <p>On the execution host, list available physical GPUs and copy the UUID of the GPU to assign.</p>
+                    <pre>tunnelbunctl agent-vpn gpu-list</pre>
+                    <p>Replace GPU-UUID and the model path with your actual values. Models must be available locally
+                        in a runtime-readable directory. Choose a permitted mesh client address and grant the same
+                        service in Network access.</p>
+                    <pre>sudo tunnelbunctl agent-vpn deploy {{.AgentNamespace}} auto \
+    --gpu GPU-UUID --memory-mib 8192 --cpu-percent 400 \
+    --allow MESH_CLIENT/32 --listen 8000 \
+    -- /opt/vllm/bin/vllm serve /opt/models/model --host 0.0.0.0</pre>
+                    <p>GPU access is experimental. The managed service exposes only the selected physical GPU and
+                        required NVIDIA control devices. GPU memory is not a hard quota. Use a dedicated VM or host
+                        for mutually untrusted workloads.</p>
+                </details>
+                <details>
+                    <summary>Inspect and manage workloads on the execution host</summary>
+                    <pre>sudo tunnelbunctl agent-vpn managed-list
+sudo tunnelbunctl agent-vpn start {{.AgentNamespace}}
+sudo tunnelbunctl agent-vpn stop {{.AgentNamespace}}
+sudo tunnelbunctl agent-vpn restart {{.AgentNamespace}}</pre>
+                    <p>These commands report actual systemd state locally. The controller does not yet receive
+                        workload status or issue remote lifecycle operations.</p>
+                </details>
+                <details>
+                    <summary>Supply a private runtime credential</summary>
+                    <p>Use <code>--credential NAME=/path/to/private-file</code> before <code>--</code>. The runtime
+                        reads the file under <code>$CREDENTIALS_DIRECTORY</code>. Do not put secret values in shell
+                        arguments. The managed runtime must support reading credentials from files.</p>
+                </details>
+                <pre>sudo tunnelbunctl agent-vpn managed-status {{.AgentNamespace}}
+sudo tunnelbunctl agent-vpn logs {{.AgentNamespace}}</pre>
+            </details>
+            <details>
+                <summary>Interactive development / GPU runtime</summary>
+                <form method="get" action="/connect" class="form-grid"><input type="hidden" name="platform"
+                        value="agent"><input type="hidden" name="step" value="run"><input type="hidden" name="runtime" value="{{.RuntimePath}}"><input type="hidden" name="network"
+                        value="{{.Selected}}"><label>Local namespace name<input name="namespace"
+                            value="{{.AgentNamespace}}" pattern="[a-z][a-z0-9-]{0,31}" required></label><button
+                        class="quiet">Update commands</button></form>
+                <p>With the current tunnelbunctl installed, run these commands in a terminal. The first command lets you
+                    choose the downloaded profile. If none is found, supply the path explicitly, for example <code>sudo tunnelbunctl agent-vpn create {{.AgentNamespace}} "$HOME/Downloads/agent.conf"</code> (replace the filename with your actual profile).</p>
+                <pre>sudo tunnelbunctl agent-vpn create {{.AgentNamespace}}
+sudo tunnelbunctl agent-vpn run {{.AgentNamespace}} -- hermes</pre>
+                <p>For a model server, use
+                    <code>sudo tunnelbunctl agent-vpn run {{.AgentNamespace}} -- vllm serve MODEL</code> in another terminal.
+                    Both share their private loopback.</p>
+            </details>
+            <details>
+                <summary>Installing tunnelbunctl on another Linux host</summary>
+                <p>Download the appropriate trusted bundle and install only the executable. You do not need to enrol the
+                    host itself. Use the official Tunnelbun controller over verified HTTPS.</p>{{if .Bundles}}<p><a
+                        href="/downloads/tunnelbunctl-linux-amd64.tar.gz">Linux x86-64 bundle</a> · <a
+                        href="/downloads/tunnelbunctl-linux-arm64.tar.gz">Linux ARM64 bundle</a></p>{{end}}
+                <pre>sudo apt install wireguard-tools iproute2 python3 util-linux nftables
+tar -xzf ~/Downloads/tunnelbunctl-linux-amd64.tar.gz tunnelbunctl
+sudo install -m 0755 tunnelbunctl /usr/local/bin/tunnelbunctl</pre>
+                <p>For ARM64 substitute the ARM64 archive.</p>
+            </details><a class="button"
+                href="/connect?platform=agent&amp;step=verify&amp;namespace={{.AgentNamespace}}{{if .Selected}}&amp;network={{.Selected}}{{end}}">Verify
+                agent →</a>{{else}}<h2>Check the isolated VPN</h2>
+            <h3>Managed service</h3>
+            <pre>sudo tunnelbunctl agent-vpn managed-status {{.AgentNamespace}}
+sudo tunnelbunctl agent-vpn logs {{.AgentNamespace}}</pre>
+            <h3>Interactive namespace</h3>
+            <pre>sudo tunnelbunctl agent-vpn status {{.AgentNamespace}}
+sudo tunnelbunctl agent-vpn run {{.AgentNamespace}} -- ip route</pre>
+            <p>Only assigned routes should appear, with no default route. A recent handshake is expected after
+                contacting a mesh peer.</p><a class="button" href="/my-devices">View enrolled devices</a>
+            <details>
+                <summary>Stop and remove</summary>
+                <p>Stop the agent process, then run:</p>
+                <pre>sudo tunnelbunctl agent-vpn remove {{.AgentNamespace}}</pre>
+                <p>Revoke its registration in My devices. Interactive mode needs recreation after reboot. Managed mode
+                    starts automatically; use <code>agent-vpn stop NAME</code> and <code>agent-vpn destroy NAME</code>
+                    instead.</p>
+            </details>{{end}}
+        </article>
+        <article>
+            <h2>Isolation profile</h2>
+            <p><strong>Private network only</strong> · WireGuard and loopback · no ordinary internet route.</p>
+            <p>Managed mode restricts host directories, capabilities and network traffic; it is not a complete sandbox.
+                Interactive mode retains access to your user files and local sockets. Use dedicated hosts or VMs for
+                untrusted workloads. Models and runtimes must already be installed.</p>
+            <p>MCP management access is separate. Create a scoped key only if your agent needs to operate the network.
+            </p><a href="/automation">Manage API &amp; MCP access</a>
+        </article>
+    </div>
+</section>{{template "foot" .Layout}}

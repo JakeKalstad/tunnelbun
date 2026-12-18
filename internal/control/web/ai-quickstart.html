@@ -1,0 +1,75 @@
+{{template "head" .Layout}}
+<p class="breadcrumb"><a href="/">Overview</a> / AI quick start</p>
+<div class="heading">
+    <div><h1>Private AI quick start</h1><p class="muted">Serve a Hugging Face model with vLLM and connect Pipkin over your private network or Kubernetes cluster.</p></div>
+    <a href="/privacy">Data retention</a>
+</div>
+<section class="panel">
+    <h2>1. Choose where to run</h2>
+    <form method="get" action="/quickstart-ai" class="form-grid">
+        <label>Network<select name="network" required><option value="">Choose a network</option>{{range .Networks}}<option value="{{.ID}}" {{if eq .ID $.Network}}selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+        <label>Deployment target<select name="target"><option value="network" {{if eq .Target "network"}}selected{{end}}>Managed Linux VPN workload</option><option value="cluster" {{if eq .Target "cluster"}}selected{{end}}>Kubernetes cluster</option></select></label>
+        <button class="quiet">Continue</button>
+    </form>
+    {{if not .Networks}}<p><a href="/start?goal=agent">Create a network first</a>.</p>{{end}}
+</section>
+{{if .Network}}
+<section class="panel">
+    <h2>2. Configure the model and access</h2>
+    <form method="get" action="/quickstart-ai">
+        <input type="hidden" name="network" value="{{.Network}}">
+        <input type="hidden" name="target" value="{{.Target}}">
+        <input type="hidden" name="preview" value="1">
+        <div class="form-grid">
+            <label>Workload name{{if eq .Target "cluster"}} / existing dedicated namespace{{end}}<input name="name" value="{{.Name}}" required maxlength="32"></label>
+            <label>Hugging Face model<input name="model" value="{{.Model}}" placeholder="Qwen/Qwen3-0.6B" required></label>
+            <label>Model commit (40 hex characters)<input name="revision" value="{{.Revision}}" maxlength="40" required></label>
+            <label>Context tokens<input type="number" name="length" value="{{.ContextLength}}" min="256" max="262144" required></label>
+            <label>System memory (MiB)<input type="number" name="memory" value="{{.Memory}}" min="2048" max="1048576" required></label>
+            <label>Retention<select name="retention"><option value="standard" {{if eq .Retention "standard"}}selected{{end}}>Standard</option><option value="zdr" {{if eq .Retention "zdr"}}selected{{end}}>ZDR — temporary application state, no application output logs</option></select></label>
+        </div>
+        {{if eq .Target "network"}}
+            {{if not .Ready}}<aside>Prepare the gateway on this network before deploying. <a href="/start?goal=agent&amp;network={{.Network}}">Gateway and access setup</a>.</aside>{{end}}
+            <p>First <a href="/connect?platform=agent&amp;network={{.Network}}">download a dedicated model VPN profile</a>. Return here after enrolment. Choose the device that will use Pipkin; no whole-network allow rule is generated.</p>
+            <div class="form-grid">
+                <label>Model VPN device<select name="model_device" required><option value="">Select downloaded profile</option>{{range .Nodes}}{{if .Static}}<option value="{{.ID}}" {{if eq .ID $.ModelDevice}}selected{{end}}>{{.Name}} · {{.IP}}</option>{{end}}{{end}}</select></label>
+                <label>Allowed Pipkin client device<select name="client" required><option value="">Choose client</option>{{range .Nodes}}<option value="{{.ID}}" {{if eq .ID $.Client}}selected{{end}}>{{.Name}} · {{.IP}}</option>{{end}}</select></label>
+                <label>vLLM version (optional install)<input name="vllm_version" value="{{.VLLMVersion}}" placeholder="Use existing runtime if blank"></label>
+                <label>Pipkin Git commit (optional source build)<input name="pipkin_revision" value="{{.PipkinRevision}}" maxlength="40" placeholder="Use installed Pipkin if blank"></label>
+                <label>Process communication<select name="ipc"><option value="strict" {{if eq .IPC "strict"}}selected{{end}}>Strict (Landlock ABI 3+)</option><option value="private" {{if eq .IPC "private"}}selected{{end}}>Private local sockets (Landlock ABI 9+)</option></select></label>
+                <label>NVIDIA GPU UUID<input name="gpu" value="{{.GPU}}" placeholder="GPU-…" required></label>
+            </div>
+            <p>Run <code>tunnelbunctl agent-vpn gpu-list</code> on the chosen execution host. Use an existing root-owned vLLM virtual environment at <code>/opt/vllm/venv</code>, or select an exact version to install automatically using trusted binary wheels. Python venv support, compatible GPU drivers and the Hugging Face CLI are required. Dependencies may resolve from PyPI; review your runtime and wheel compatibility. <a href="https://docs.vllm.ai/en/latest/getting_started/installation/gpu.html">Install a reviewed vLLM release</a> for your driver first. If the network is restricted, grant the client TCP 8000 in <a href="/access-policy?network={{.Network}}">Network access</a>.</p>
+        {{else}}
+            <p>Use a GPU-enabled cluster whose private API you can reach via this network. The NVIDIA device plugin, an existing dedicated namespace and a writable bound PVC with sufficient room for the model are prerequisites. <a href="/clusters?network={{.Network}}">Cluster setup</a>. For ZDR, use a dedicated otherwise empty namespace, an enforcing CNI, GPU-ready Linux nodes with swap disabled or zero-swap cgroups, a reviewed vLLM image and the native ZDR Pipkin image. Unsupported runtime controls stop the session; no insecure fallback.</p>
+            <div class="form-grid">
+                <label>kubectl context<input name="context" value="{{.Context}}" required></label>
+                <label>Model PVC (writable for initial download)<input name="pvc" value="{{.PVC}}" required></label>
+                <label>vLLM image pinned by digest<input name="image" value="{{.Image}}" placeholder="vllm/vllm-openai@sha256:…" required></label>
+                <label>Pipkin image pinned by digest<input name="pipkin_image" value="{{.PipkinImage}}" placeholder="ghcr.io/…@sha256:…" required></label>
+            </div>
+        {{end}}
+        <button>Review deployment</button>
+    </form>
+</section>
+{{end}}
+{{if .Plan}}
+<section class="panel">
+    <h2>3. Deploy and verify</h2>
+    {{if eq .Target "network"}}
+        <p>Paste this block on the execution host. It downloads the pinned public model into a dedicated read-only application asset, then creates the persistent restricted workload using the selected VPN profile. The initial download uses ordinary host internet access; inference runs offline in the VPN namespace. Review model size, license and compatibility first.</p>
+    {{else if eq .Retention "zdr"}}<p>Run this block on the trusted mesh client. The pinned model is staged first, then vLLM and Pipkin run together in one temporary, network-isolated GPU Job. Only a loopback port-forward is exposed; the session expires within eight hours. The Job uses tmpfs and the native Pipkin preflight. Verify node retention and the enforcing CNI before sensitive use.</p>{{else}}<p>Paste this block on a trusted mesh client that can access the correct cluster. It downloads the exact model revision into the PVC using a temporary GPU-free job, creates the two deployments and private model service in the chosen namespace, waits for rollout and opens a local port-forward. The staging job needs DNS and HTTPS egress and a compatible image containing hf. The inference and Pipkin pods are restricted; network policies require an enforcing CNI. No public load balancer or host port is created. Use dedicated namespaces and review image trust.</p>{{end}}
+    <pre>{{.Script}}</pre>
+    {{if .PipkinScript}}
+    <h3>4. Connect Pipkin on the allowed mesh client</h3>
+    <p>Verify the model endpoint:</p>
+    <pre>curl --noproxy '*' --fail {{.ClientURL}}/models</pre>
+    <p>Run this second block on the allowed client. It uses your installed Pipkin, or builds the selected Git commit from the <a href="https://github.com/JakeKalstad/pipkin">official repository</a>, starts the loopback UI without inheriting provider keys or tracing variables. {{if eq .Retention "zdr"}}Install the standalone Pipkin ZDR release first; older builds are rejected.{{else}}Uses a separate configuration and workspace.{{end}}</p>
+    <pre>{{.PipkinScript}}</pre>
+    {{if .PipkinConfig}}<details><summary>Provider configuration</summary><pre>{{.PipkinConfig}}</pre></details>{{end}}
+    <p>Open http://127.0.0.1:8787 on that client. {{if eq .Retention "zdr"}}The launcher requires the ZDR-enabled Pipkin build, creates a zero-swap systemd scope, checks its native policy and verifies that the selected model is being served. The current directory is read-only input; chats and reviews are held in Pipkin's private RAM-backed session. No saved config is imported. Host-side model verification is still required.{{else}}Standard mode retains its separate workspace and configuration.{{end}}</p>
+    {{else}}<p>With the port-forward running, open http://127.0.0.1:8787 locally. {{if eq .Retention "zdr"}}The ZDR session uses only local inference and a temporary workspace. Stop the port-forward to retire the Job; confirm the Pod and its tmpfs volumes are gone.{{else}}Pipkin uses the internal model service. Kubernetes and Pipkin retain operational or application data according to their own settings.{{end}}</p>{{end}}
+    <p><a href="/agents">Manage approved managed workloads</a> · <a href="/privacy">Review retention limits</a></p>
+</section>
+{{end}}
+{{template "foot" .Layout}}

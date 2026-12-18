@@ -1,0 +1,39 @@
+name: Attest Tunnelbun release builds
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  attest:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev gnupg nodejs
+      - run: make test-all && go mod verify
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: |
+            bin/meshgate
+            bin/meshctl
+            bin/meshctl-linux-amd64.tar.gz
+            bin/meshctl-linux-arm64.tar.gz
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: tunnelbun-attested-binaries
+          path: |
+            bin/meshgate
+            bin/meshctl
+            bin/meshctl-linux-amd64.tar.gz
+            bin/meshctl-linux-arm64.tar.gz
+          if-no-files-found: error

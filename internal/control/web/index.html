@@ -1,0 +1,283 @@
+{{template "head" .Layout}}
+{{if not .User}}<section class="hero bun-hero">
+    <div>
+        <p class="eyebrow">Your private network</p>
+        <h1>Your devices. Your people. Your world.</h1>
+        <p>One account for private networks, your devices and internal applications.</p><a class="button"
+            href="/login">Sign in</a> <a class="button quiet" href="/docs">Read the setup guide</a>
+    </div><img src="/brand/bun-hello.svg" alt="" width="192" height="192">
+</section>
+{{else if eq .Section "overview"}}<div class="heading">
+    <div>
+        <p class="eyebrow">Administration</p>
+        <h1>Overview</h1>
+        <p class="muted">Connect your devices, manage who can join, and check your private networks.</p>
+    </div>
+    <div class="actions"><a class="button" href="/onboarding">Invite someone</a><a class="button quiet"
+            href="/connect">Connect a device</a><a class="button quiet" href="/capabilities">Gateway capabilities</a>
+    </div>
+</div>
+<div class="stats"><a class="stat" href="/networks"><span>Networks</span><strong>{{len .Data.Networks}}</strong></a><a
+        class="stat" href="/devices"><span>Enrolled devices</span><strong>{{.Active}}</strong></a><a class="stat"
+        href="/devices?state=recent"><span>Recent agent contact</span><strong>{{.Recent}}</strong></a><a class="stat"
+        href="/networks"><span>Configured gateways</span><strong>{{len .Data.Gateways}}</strong></a></div>
+{{if not .LegacySetup}}
+<section class="panel setup-welcome">
+    <div>
+        <h2>Prepare your host</h2>
+        <p class="muted">Use this computer or another Linux machine. Choose only the capabilities you need; you can return to these steps at any time.</p>
+        <div class="host-task-grid">
+            <a class="host-task" href="/start?goal=host"><strong>Connect a gateway host</strong><span>Share access to your private network or LAN.</span></a>
+            <a class="host-task" href="/start?goal=dns"><strong>Set up DNS protection</strong><span>Block advertising and tracking domains for connected devices.</span></a>
+            <a class="host-task" href="/start?goal=local-dns"><strong>Protect my gateway's browsing</strong><span>Use the same filtered DNS on the gateway itself.</span></a>
+        </div>
+    </div>
+    <img src="/brand/bun-hello.svg" alt="" width="128" height="128">
+</section>
+<div class="heading">
+    <div><h2>What would you like to set up?</h2><p class="muted">Choose a goal to create a new network or use one you already have.</p></div>
+</div>
+<div class="goal-grid">
+    <article class="goal-card"><h3>Home or office network</h3><p>Access computers, phones, printers and other devices privately.</p><a class="button" href="/start?goal=home">Set up a private network</a></article>
+    <article class="goal-card"><h3>Managed cluster mesh</h3><p>Connect Linux hosts and deploy a Kubernetes cluster over the private network.</p><a class="button" href="/start?goal=cluster">Set up a cluster</a></article>
+    <article class="goal-card"><h3>Encrypted peer session</h3><p>Invite someone to a private text, voice or video room.</p><a class="button" href="/start?goal=peer">Start a private session</a></article>
+    <article class="goal-card"><h3>Agentic workload</h3><p>Deploy Hermes, vLLM or another agent with its own VPN identity.</p><a class="button" href="/start?goal=agent">Set up a workload</a></article>
+</div>
+{{else}}
+<section class="wizard" aria-label="Setup wizard">
+    <header class="wizard-header">
+        <div>
+            <h2>Setup workspace</h2>
+            <p class="muted">{{if .Wizard.Network.ID}}{{.Wizard.Network.Label}} · {{.Wizard.Network.Prefix}}{{else}}Your
+                first private network{{end}}</p>
+        </div>{{if .Data.Networks}}<form class="inline-form" method="get" action="/"><label>Network<select
+                    name="network">{{range .Data.Networks}}<option value="{{.ID}}" {{if eq .ID
+                        $.Wizard.Network.ID}}selected{{end}}>{{.Label}}</option>{{end}}</select></label><button
+                class="quiet">Switch</button></form>{{end}}
+    </header>{{template "wizard-nav" .Wizard.Steps}}<div class="wizard-body">
+        <div class="wizard-main">
+            <h3>{{.Wizard.Title}}</h3>
+            <p>{{.Wizard.Detail}}</p>
+            <div class="actions"><a class="button" href="{{.Wizard.URL}}">{{.Wizard.Action}}</a>{{if eq .Wizard.Current
+                "access"}}<a class="button quiet" href="/?network={{.Wizard.Network.ID}}&amp;step=gateway">Skip for
+                    now</a>{{end}}{{if eq .Wizard.Current "verify"}}{{if .Wizard.DNS}}<a class="button quiet"
+                    href="/dns?network={{.Wizard.Network.ID}}">Check DNS</a>{{end}}{{end}}</div>
+        </div>{{if .Wizard.Network.ID}}<aside class="wizard-summary">
+            <h3>Network summary</h3>
+            <dl>
+                <dt>Gateway</dt>
+                <dd>{{.Wizard.Readiness.Title}}</dd>
+                <dt>Client devices</dt>
+                <dd>{{.Wizard.Clients}}</dd>
+                <dt>DNS protection</dt>
+                <dd>{{if .Wizard.DNS}}Configured{{else}}Off{{end}}</dd>
+                <dt>Peer handshake</dt>
+                <dd>{{if .Wizard.Handshake}}Recent{{else}}Not verified{{end}}</dd>
+            </dl>
+        </aside>{{end}}
+    </div>
+</section>{{template "capability-summary" .Capabilities}}{{end}}<div class="heading"><div><h2>Your networks</h2><p class="muted">{{if not .Data.Networks}}Nothing has been created yet. Choose a setup goal to begin.{{else}}Manage existing networks and devices.{{end}}</p></div><a class="button quiet" href="/networks?create=1">Create network</a></div>{{if .Data.Networks}}{{template "network-list" .}}{{else}}<article class="empty-network"><p>No networks yet.</p><a href="/start">Choose a setup goal</a></article>{{end}}<p class="muted">
+    Recent agent contact means a control-plane request within two minutes, not verified VPN connectivity. Static clients
+    do not send heartbeats.</p>
+{{else if eq .Section "networks"}}<div class="heading">
+    <div>
+        <h1>Networks</h1>
+        <p class="muted">Create and manage isolated WireGuard networks.</p>
+    </div><a href="/docs/networks">Network guide</a>
+</div>
+<details class="panel" {{if or .Error .ShowCreate}}open{{end}}>
+    <summary>Create a network</summary>
+    <form method="post" action="/networks/create"><input type="hidden" name="csrf" value="{{.CSRF}}">
+        <div class="cards"><label>Network ID<input name="id" required maxlength="54" pattern="[a-z0-9][a-z0-9-]{0,53}"
+                    placeholder="office" value="{{.Draft.ID}}"></label><label>Display name<input name="name"
+                    maxlength="100" placeholder="Office" value="{{.Draft.Name}}"></label><label>IPv4 CIDR
+                (optional)<input name="prefix" placeholder="Automatically allocate /24"
+                    value="{{.Draft.Prefix}}"></label><label>IPv6 ULA /64 (optional)<input name="prefix6"
+                    placeholder="Automatically allocate" value="{{.Draft.Prefix6}}"></label></div>
+        <label>Description<textarea name="description" maxlength="500"
+                rows="2">{{.Draft.Description}}</textarea></label>
+        <p class="muted">Blank IPv4 CIDR allocates an unused /24. Each network also receives an independent IPv6 ULA
+            /64. Custom private IPv4 /16–/30 ranges are accepted. Administrators have access; create and assign the
+            matching group in Identity &amp; access for ordinary users.</p><button>Create network</button>
+    </form>
+</details>
+{{template "network-list" .}}
+{{else if eq .Section "network"}}<p class="breadcrumb"><a href="/networks">Networks</a> / {{.Network.Label}}</p>
+<div class="heading">
+    <div>
+        <h1>{{.Network.Label}}</h1>
+        <p class="muted">{{.Network.Prefix}} · {{.Network.Prefix6}} · {{.Network.AccessGroup}}</p>
+    </div>
+    <div class="actions"><a class="button" href="/start?network={{.Network.ID}}">Guided setup</a><a
+            class="button quiet" href="/onboarding?network={{.Network.ID}}">Invite &amp; onboard</a><a
+            class="button quiet" href="/connect?network={{.Network.ID}}">Connect devices</a><a class="button quiet"
+            href="/dns?network={{.Network.ID}}">DNS activity</a><a class="button quiet"
+            href="/networks/{{.Network.ID}}/discovery">Discover LAN devices</a><a class="button quiet"
+            href="/devices?network={{.Network.ID}}">View devices</a></div>
+</div>{{if .Invite}}<aside>
+    <h2>One-time enrolment token</h2>
+    <p>Expires in 15 minutes. Copy this token now; it will not be displayed again.</p><code
+        class="secret">{{.Invite}}</code>
+    <p>Run <code>sudo tunnelbunctl join -server {{.Issuer}} -token</code> on the target machine and paste the token when
+        prompted.</p>
+</aside>{{end}}{{with .Network}}<article>
+    <h2>{{.Label}}</h2>
+    <p><code>{{.Prefix}}</code> · <code>{{.Prefix6}}</code> · <code>{{.ID}}</code></p>
+    <p class="muted">Access group: <code>{{.AccessGroup}}</code> · <a
+            href="/identity?tab=groups&amp;group={{.AccessGroup}}">Manage access group</a></p>{{if .Description}}<p>
+        {{.Description}}</p>{{end}}<form method="post" action="/invites"><input type="hidden" name="csrf"
+            value="{{$.CSRF}}"><input type="hidden" name="network" value="{{.ID}}"><button>Generate legacy enrolment
+            token</button></form>
+    <details {{if $.Error}}open{{end}}>
+        <summary>Edit network or delete</summary>
+        <form method="post" action="/networks/update"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input
+                type="hidden" name="id" value="{{.ID}}"><label>Display name<input name="name" maxlength="100"
+                    value="{{.Name}}"></label><label>IPv4 CIDR<input name="prefix" required
+                    value="{{.Prefix}}"></label><label>IPv6 ULA /64<input name="prefix6" required
+                    value="{{.Prefix6}}"></label>
+            <p class="muted">CIDR changes are allowed only before the first enrolment.</p><label>Description<textarea
+                    name="description" maxlength="500" rows="2">{{.Description}}</textarea></label><button>Save
+                changes</button>
+        </form>
+        <form class="danger-zone" method="post" action="/networks/delete"><input type="hidden" name="csrf"
+                value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><label>Type <code>{{.ID}}</code> to
+                confirm deletion<input name="confirm" required autocomplete="off"></label>
+            <p class="muted">Revoke active devices first. Deleted IDs cannot be reused.</p><button class="danger">Delete
+                network</button>
+        </form>
+    </details>
+</article>{{end}}<h2>Gateways</h2>
+<p>Recommended: <a href="/start?network={{.Network.ID}}">Guided setup</a> installs and configures the gateway. Use the
+    settings below for manual administration of existing gateways.</p>{{with .Network}}<article>{{$net := .ID}}{{$g :=
+    index $.Data.Gateways $net}}<form method="post" action="/gateway"><input type="hidden" name="csrf"
+            value="{{$.CSRF}}"><input type="hidden" name="network" value="{{$net}}"><label>Gateway<select name="node">
+                <option value="">Direct mesh (no gateway)</option>{{range $.Data.Nodes}}{{if and (eq .Network $net)
+                .Endpoint (not .Revoked) (not .Static)}}<option value="{{.ID}}" {{if eq .ID $g.NodeID}}selected{{end}}>
+                    {{.Name}} · {{.IP}}</option>{{end}}{{end}}
+            </select></label>
+        <div class="form-grid"><label>LAN subnet (optional)<input name="subnet" value="{{$g.Subnet}}"
+                    placeholder="192.168.50.0/24"></label><label>IPv6 LAN prefix (optional)<input name="subnet6"
+                    value="{{$g.Subnet6}}" placeholder="fd12:3456:789a:1::/64"></label></div><label class="check"><input
+                type="checkbox" name="discovery" value="1" {{if $g.Discovery}}checked{{end}}> Discover LAN services
+            (mDNS and SSDP)</label><label><input type="checkbox" name="dns" value="1" {{if $g.DNS}}checked{{end}}> Use
+            gateway DNS for mobile configuration exports</label><button>Save gateway settings</button>
+    </form>
+</article>{{end}}<h2>DNS ad blocking</h2>
+<p>Add domains or exceptions for this network. The gateway refresh timer applies rules on its next successful run.
+    Exceptions take precedence.</p>{{with .Network}}{{$net := .ID}}{{$d := index $.Data.DNSPolicies $net}}<article>
+    <form method="post" action="/dns"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden"
+            name="network" value="{{$net}}">
+        <div class="form-grid"><label>Block domains<textarea name="block" rows="3"
+                    placeholder="ads.example.com">{{range $d.Block}}{{.}}{{"\n"}}{{end}}</textarea></label><label>Allow
+                domains<textarea name="allow" rows="3"
+                    placeholder="service.example.com">{{range $d.Allow}}{{.}}{{"\n"}}{{end}}</textarea></label></div>
+        <button>Save DNS rules</button>
+    </form>
+</article>{{end}}<p><a href="/docs/dns">DNS setup and limitations</a> · <a href="/docs/gateway">Gateway
+        configuration</a></p>
+{{else if or (eq .Section "devices") (eq .Section "my-devices")}}<div class="heading">
+    <div>
+        <h1>{{.Title}}</h1>
+        <p class="muted">Manage enrolments and revoke access when a device is lost or replaced.</p>
+    </div><a class="button" href="/connect">Connect a device</a>
+</div>
+{{if and (eq .Section "my-devices") (not .Admin)}}
+<section class="panel">
+    <h2>Your networks</h2>
+    {{if .Data.Networks}}<ul>{{range .Data.Networks}}<li><strong>{{.Label}}</strong> · <a href="/connect?network={{.ID}}">Connect device</a> · <a href="/start?network={{.ID}}">Guided setup</a></li>{{end}}</ul>{{else}}<p>You have no network access yet. Ask your administrator to invite you.</p>{{end}}
+    <div class="actions"><a class="button quiet" href="/start?goal=peer">Start a private session</a><a class="button quiet" href="/start?goal=agent">Set up a workload</a></div>
+</section>
+{{end}}
+<form method="get" class="filters"><label>Search<input name="q" type="search" value="{{.Query}}"
+            placeholder="Name, owner or IP"></label><label>Network<select name="network">
+            <option value="">All networks</option>{{range .Data.Networks}}<option value="{{.ID}}" {{if eq .ID
+                $.FilterNetwork}}selected{{end}}>{{.Label}}</option>{{end}}
+        </select></label><label>Status<select name="state">
+            <option value="">All statuses</option>
+            <option value="active" {{if eq .FilterState "active" }}selected{{end}}>Enrolled</option>
+            <option value="recent" {{if eq .FilterState "recent" }}selected{{end}}>Recent contact</option>
+            <option value="revoked" {{if eq .FilterState "revoked" }}selected{{end}}>Revoked</option>
+        </select></label><button>Filter</button><a href="{{if eq .Section "my-devices"}}/my-devices{{else}}/devices{{end}}">Clear</a></form>
+<p class="muted">{{.Matches}} matching devices · Handshake status is based on the latest gateway report, not agent
+    contact.</p>
+<section class="device-list" aria-label="Device list">{{range .Rows}}{{$p:=index $.PeerDetails .ID}}<article
+        class="device-card">
+        <div class="device-heading">
+            <div class="device-title">
+                <div class="device-avatar" aria-hidden="true">{{if .Static}}WG{{else}}TB{{end}}</div>
+                <div>
+                    <h2>{{.Name}}</h2><small>{{if .Static}}WireGuard client{{else}}Managed Linux agent{{end}} ·
+                        {{.Network}}</small>
+                </div>
+            </div><span class="status-pill {{$p.Tone}}">{{$p.Label}}</span>
+        </div>
+        <div class="device-grid">
+            <div><span class="field-label">Addresses</span><code class="address">{{.IP}}</code>{{if .IP6}}<code
+                    class="address">{{.IP6}}</code>{{end}}</div>
+            <div><span class="field-label">Endpoint &amp; owner</span><span class="address">{{if
+                    .Endpoint}}{{.Endpoint}}{{else}}Not advertised{{end}}</span><span class="owner">{{.Owner}}</span>
+            </div>
+            <div><span class="field-label">Connectivity</span><span>{{$p.Detail}}</span>{{if
+                $p.LastHandshake}}<small>{{$p.LastHandshake}}</small>{{else if not .Static}}{{if not
+                .LastSeen.IsZero}}<small>Agent contact: {{.LastSeen.Format "2006-01-02 15:04:05"}}
+                    UTC</small>{{end}}{{end}}{{if $p.RX}}<div class="traffic"><span><small>Gateway
+                            RX</small><strong>{{$p.RX}}</strong></span><span><small>Gateway
+                            TX</small><strong>{{$p.TX}}</strong></span></div>{{end}}</div>
+        </div>{{if not .Revoked}}<details class="device-actions">
+            <summary>Manage device</summary>
+            <p>Revocation removes network access on managed peers’ next successful sync. Revoking a gateway can disrupt
+                the network.</p>
+            <form method="post" action="/nodes/{{.ID}}/revoke">{{template "csrf" $}}<input type="hidden" name="return"
+                    value="{{$.Section}}"><button class="danger">Confirm revoke</button></form>
+        </details>{{end}}
+    </article>{{else}}<article class="empty">
+        <h2>No matching devices</h2>
+        <p>Clear filters or connect a new device.</p><a class="button" href="/connect">Connect a device</a>
+    </article>{{end}}</section>{{template "pager" .Pagination}}
+{{else if eq .Section "audit"}}<h1>Activity log</h1>
+<p class="muted">Most recent network and device events first. <a href="/identity?tab=audit">Identity activity</a> is
+    recorded separately.</p>
+<form class="filters" method="get"><label>Search activity<input type="search" name="q" value="{{.Query}}"
+            placeholder="Actor, action or target"></label><button>Filter</button><a href="/audit">Clear</a></form>
+<div class="table" tabindex="0" aria-label="Activity log">
+    <table>
+        <thead>
+            <tr>
+                <th>UTC</th>
+                <th>Actor</th>
+                <th>Action</th>
+                <th>Target</th>
+            </tr>
+        </thead>
+        <tbody>{{range .Events}}<tr>
+                <td>{{.At.Format "2006-01-02 15:04:05"}}</td>
+                <td>{{.Actor}}</td>
+                <td>{{.Action}}</td>
+                <td>{{.Target}}</td>
+            </tr>{{else}}<tr>
+                <td colspan="4">No matching events.</td>
+            </tr>{{end}}</tbody>
+    </table>
+</div>{{template "pager" .Pagination}}{{end}}{{template "foot" .}}
+{{define "network-list"}}<div class="table" tabindex="0" aria-label="Network list">
+    <table>
+        <thead>
+            <tr>
+                <th>Network</th>
+                <th>Address range</th>
+                <th>Access group</th>
+                <th>Mode</th>
+                <th>Devices</th>
+            </tr>
+        </thead>
+        <tbody>{{range .Data.Networks}}<tr>
+                <td><a class="primary-link" href="/networks/{{.ID}}">{{.Label}}</a><small>{{.ID}}</small></td>
+                <td><code>{{.Prefix}}</code><small>{{.Prefix6}}</small></td>
+                <td><code>{{.AccessGroup}}</code></td>
+                <td>{{if (index $.Data.Gateways .ID).NodeID}}Gateway{{else}}Direct mesh{{end}}</td>
+                <td>{{index $.Counts .ID}}</td>
+            </tr>{{else}}<tr>
+                <td colspan="5">No networks yet. <a href="/networks?create=1">Create a network</a>.</td>
+            </tr>{{end}}</tbody>
+    </table>
+</div>{{end}}

@@ -1,0 +1,53 @@
+#!/bin/sh
+# Run as root on an enrolled gateway. Keep the last known good list/config on failure.
+set -eu
+umask 077
+install -d -m 0750 /etc/tunnelbun
+# A locally selected ZDR policy must not silently keep an older logging
+# resolver active when the controller is unavailable or refresh fails.
+case "${TUNNELBUN_RETENTION:-standard}" in
+  standard) local_zdr=false ;;
+  zdr) local_zdr=true ;;
+  *) echo 'Invalid local TUNNELBUN_RETENTION' >&2; exit 1 ;;
+esac
+logging="${TUNNELBUN_DNS_LOG_QUERIES:-true}"
+if [ "$local_zdr" = true ]; then logging=false; fi
+if [ "$logging" = false ] && [ -f /etc/tunnelbun/dnsmasq.conf ] && grep -Eq '^[[:space:]]*log-queries([[:space:]]|=|$)' /etc/tunnelbun/dnsmasq.conf; then
+  systemctl stop tunnelbun-dns.service
+fi
+source=/etc/tunnelbun/managed-hosts
+attempt=/etc/tunnelbun/blocklist-attempt
+if [ "${TUNNELBUN_MANAGED_LIST:-1}" = 1 ]; then
+  if { [ ! -s "$source" ] || [ -n "$(find "$source" -mmin +1439 -print)" ]; } && { [ ! -e "$attempt" ] || [ -n "$(find "$attempt" -mmin +59 -print)" ]; }; then
+    touch "$attempt"
+    /usr/local/bin/tunnelbunctl dns-list-update -output "$source" || echo 'Managed list refresh failed; retaining last good cache or starter rules' >&2
+  fi
+else
+  source=''
+fi
+[ -s "$source" ] || source=''
+new=$(mktemp /etc/tunnelbun/dnsmasq.conf.XXXXXX)
+trap 'rm -f "$new"' EXIT HUP INT TERM
+/usr/local/bin/tunnelbunctl dns-config \
+  -state "${TUNNELBUN_STATE:-/var/lib/tunnelbun-agent/node.json}" \
+  -upstream "${TUNNELBUN_DNS_UPSTREAM:-9.9.9.9}" \
+  -source "$source" -log-queries="$logging" \
+  -blocklist "${TUNNELBUN_BLOCKLIST:-}" \
+  -allowlist "${TUNNELBUN_ALLOWLIST:-}" > "$new"
+if [ "$logging" = false ] && grep -Eq '^[[:space:]]*log-queries([[:space:]]|=|$)' "$new"; then
+  echo 'Refusing resolver configuration that enables query logging' >&2
+  exit 1
+fi
+/usr/sbin/dnsmasq --test --conf-file="$new"
+if ! cmp -s "$new" /etc/tunnelbun/dnsmasq.conf; then
+    mv "$new" /etc/tunnelbun/dnsmasq.conf
+    systemctl try-restart tunnelbun-dns.service
+fi
+# Config generation above verifies controller-side DNS intent. Recover stopped
+# enabled resolvers, but never enable an intentionally disabled service.
+if systemctl is-enabled --quiet tunnelbun-dns.service && ! systemctl is-active --quiet tunnelbun-dns.service; then
+    systemctl start tunnelbun-dns.service
+fi
+if [ "$local_zdr" != true ]; then
+  /usr/local/bin/tunnelbunctl dns-report -state "${TUNNELBUN_STATE:-/var/lib/tunnelbun-agent/node.json}" -source "$source" -names="${TUNNELBUN_DNS_REPORT_NAMES:-false}" || echo 'DNS metrics upload failed; see journal' >&2
+fi

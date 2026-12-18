@@ -1,0 +1,19 @@
+[Unit]
+Description=Tunnelbun approved workload reconciliation
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/lib/tunnelbun/execution-host.py
+UMask=0077
+TimeoutStartSec=15min
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+# Host-side GPU inventory requires the actual device nodes. Workloads remain isolated.
+PrivateDevices=no
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes

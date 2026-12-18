@@ -1,0 +1,11 @@
+{{template "head" .Layout}}<section class="narrow">
+    <h1>Scan your configuration</h1>
+    <article>
+        <p>Device <strong>{{.Name}}</strong> has been enrolled.</p>
+        <p>Open WireGuard on the other device, select Add tunnel → Scan from QR code, then scan the code below.</p><img
+            class="qr" src="{{.QR}}" alt="Private WireGuard configuration QR code" width="300" height="300">
+        <p class="muted">This code contains a private key. Do not share or photograph it. Close this page after import.
+            If you cannot complete the import, revoke this device before generating another configuration.</p><a
+            class="button" href="/my-devices">My devices</a> <a href="/connect">Connect another device</a>
+    </article>
+</section>{{template "foot" .}}

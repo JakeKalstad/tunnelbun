@@ -1,0 +1,81 @@
+{{define "capability-summary"}}<section class="capability-panel" aria-label="Gateway capabilities">
+    <div class="heading">
+        <div>
+            <h2>Gateway capabilities</h2>
+            <p class="muted">{{.Network.Label}} · Optional services can be configured independently.</p>
+        </div><a class="button quiet" href="/capabilities?network={{.Network.ID}}">Manage capabilities</a>
+    </div>
+    <div class="capability-grid">{{range .Items}}<a class="capability-tile"
+            href="/capabilities?network={{$.Network.ID}}&amp;capability={{.ID}}"><strong>{{.Name}}</strong><span
+                class="status-pill {{.Tone}}">{{.State}}</span><small>{{.Action}} →</small></a>{{end}}</div>
+</section>{{end}}
+{{template "head" .Layout}}<div class="heading">
+    <div>
+        <p class="eyebrow">Operations</p>
+        <h1>Gateway capabilities</h1>
+        <p class="muted">Configure, apply and verify each service independently.</p>
+    </div><a class="button quiet"
+        href="/capabilities?network={{.Network.ID}}&amp;capability={{.Selected.ID}}&amp;step={{.Stage}}">Refresh
+        status</a>
+</div>
+<section class="wizard">
+    <header class="wizard-header">
+        <div>
+            <h2>{{if .Network.ID}}{{.Network.Label}}{{else}}No network selected{{end}}</h2>
+            <p class="muted">Network-scoped gateway and DNS; relay is controller-wide.</p>
+        </div>{{if .Networks}}<form class="inline-form" method="get" action="/capabilities"><input type="hidden"
+                name="capability" value="{{.Selected.ID}}"><label>Network<select name="network">{{range .Networks}}
+                    <option value="{{.ID}}" {{if eq .ID $.Network.ID}}selected{{end}}>{{.Label}}</option>
+                    {{end}}</select></label><button class="quiet">Switch</button></form>{{end}}
+    </header>
+    <nav class="capability-grid capability-select" aria-label="Capabilities">{{range .Items}}<a class="capability-tile"
+            href="/capabilities?network={{$.Network.ID}}&amp;capability={{.ID}}" {{if eq .ID
+            $.Selected.ID}}aria-current="page" {{end}}><strong>{{.Name}}</strong><span
+                class="status-pill {{.Tone}}">{{.State}}</span></a>{{end}}</nav>
+    <nav class="capability-steps" aria-label="Workflow stages">{{range .Steps}}<a class="wizard-step" href="{{.URL}}"
+            {{if .Current}}aria-current="step" {{end}}><span
+                class="step-index">{{.Number}}</span><strong>{{.Label}}</strong></a>{{end}}</nav>
+    <div class="wizard-body">
+        <div class="wizard-main">
+            <h2>{{.Selected.Name}}</h2>{{if not .Network.ID}}{{if ne .Selected.ID "relay"}}<p>Create a network before
+                configuring this capability.</p><a class="button" href="/start">Guided network setup</a>{{end}}{{end}}
+            {{if eq .Selected.ID "network"}}{{if .Network.ID}}{{if eq .Stage "configure"}}<p>Choose the enrolled gateway
+                and configure its LAN routes.</p><a class="button"
+                href="/networks/{{.Network.ID}}/setup?step=host">Configure gateway</a>{{else if eq .Stage "apply"}}<p>
+                Apply the generated script on the selected Linux gateway. The controller does not run privileged
+                commands.</p><a class="button" href="/networks/{{.Network.ID}}/setup?step=apply">Open apply
+                step</a>{{else}}<p>Check the gateway report and confirm at least one peer handshake.</p><a
+                class="button" href="/networks/{{.Network.ID}}/setup?step=verify">Verify gateway</a>{{end}}{{end}}
+            {{else if eq .Selected.ID "dns"}}
+            {{if .Network.ID}}
+                {{if eq .Stage "configure"}}
+                    <p>Enable filtering in Routing &amp; DNS, save the network settings, then apply the DNS resolver on the selected gateway.</p>
+                    <a class="button" href="/networks/{{.Network.ID}}/setup?step=routing">DNS settings</a>
+                {{else}}
+                    {{template "dns-guide" .DNSGuide}}
+                {{end}}
+            {{end}}
+            {{else if eq .Selected.ID "relay"}}{{if eq .Stage "configure"}}<p>Enable optional private relay support on
+                the controller host. It uses a local WireGuard address, not a public endpoint.</p><a class="button"
+                href="/relay?step=configure">Relay setup</a>{{else if eq .Stage "apply"}}<p>Install coturn and configure
+                the relay from your checkout. To pause or disable it, use Relay settings.</p><a class="button"
+                href="/relay?step=apply">Host commands</a>{{else}}<p>Verify STUN first, then exchange a message using
+                relay-only mode on two devices.</p><a class="button" href="/relay?step=verify">Relay
+                verification</a>{{end}}
+            {{else if .Network.ID}}{{if eq .Stage "configure"}}<p>Select an enrolled Linux cluster host and check its
+                prerequisites.</p><a class="button" href="/clusters">Choose host</a>{{else if eq .Stage "apply"}}<p>
+                Generate a cluster provisioning script and execute it locally on the chosen host. No Docker socket is
+                exposed to the controller.</p><a class="button" href="/clusters">Cluster wizard</a>{{else}}<p>Refresh
+                the local inventory and check node and workload readiness.</p>
+            <pre>make cluster-report</pre><a class="button" href="{{.Selected.URL}}">Host inventory</a>{{end}}{{end}}
+            <div class="wizard-actions">{{range .Steps}}{{if not .Current}}<a class="button quiet"
+                    href="{{.URL}}">{{.Label}}</a>{{end}}{{end}}</div>
+        </div>
+        <aside class="wizard-summary">
+            <h3>Current status</h3><span class="status-pill {{.Selected.Tone}}">{{.Selected.State}}</span>
+            <p>{{.Selected.Detail}}</p><a href="{{.Selected.URL}}">{{.Selected.Action}} →</a>
+            <hr>
+            <p class="muted">Host commands are explicit. No root or Docker access is granted to the web controller.</p>
+        </aside>
+    </div>
+</section>{{template "foot" .}}

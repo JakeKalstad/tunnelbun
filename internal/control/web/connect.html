@@ -1,0 +1,127 @@
+{{template "head" .Layout}}<div class="heading">
+    <div>
+        <h1>Connect a device</h1>
+        <p class="muted">Choose the quickest setup for your device.</p>
+    </div>
+    <div class="actions"><a class="button quiet" href="/onboarding{{if .Selected}}?network={{.Selected}}{{end}}">Share
+            setup link</a><a href="/docs/connect">Connection guide</a></div>
+</div>
+{{if and .Admin (not .Allowed)}}<article><p>No available network. <a href="/start?goal=home">Create a network or choose an existing one.</a></p></article>{{end}}
+<section class="wizard connect-wizard" aria-label="Device setup">
+    <header class="wizard-header">
+        <div>
+            <h2>Choose device</h2>
+            <p class="muted">Switch platforms to see its setup.</p>
+        </div>{{if .Selected}}<a href="/connect?platform={{.DeviceType}}">Change network</a>{{end}}
+    </header>
+    <nav class="platform-nav" aria-label="Device platform">{{range .Platforms}}<a class="platform-option"
+            href="/connect?platform={{.ID}}{{if $.Selected}}&amp;network={{$.Selected}}{{end}}" {{if eq $.DeviceType
+            .ID}}aria-current="page" {{end}}>{{.Label}}</a>{{end}}</nav>
+</section>{{if .Selected}}<p><a href="/connect">Choose a different network</a></p>{{end}}{{if ne .DeviceType "cast"}}
+<div class="cards">
+    <article>
+        <p class="eyebrow">Phone · tablet · TV · computer</p>
+        <h2>WireGuard configuration</h2>
+        <div class="device-instructions">
+            <div><strong>Install WireGuard</strong>
+                <p>{{if eq .DeviceType "android"}}<a class="button quiet"
+                        href="https://play.google.com/store/apps/details?id=com.wireguard.android">Install WireGuard for
+                        Android</a>{{else if eq .DeviceType "ios"}}<a class="button quiet"
+                        href="https://apps.apple.com/app/wireguard/id1441195209">Install WireGuard for iPhone or
+                        iPad</a>{{else if eq .DeviceType "tv"}}Open the TV’s app store and search for WireGuard. If
+                    unavailable, choose the LAN gateway method below.{{else}}<a class="button quiet"
+                        href="https://www.wireguard.com/install/">Install WireGuard for your computer</a>{{end}}
+                    <small><a href="https://www.wireguard.com/install/">All platforms</a></small></p>
+            </div>
+            <div><strong>Import &amp; connect</strong>
+                <p>{{if eq .DeviceType "tv"}}Transfer the configuration privately to your TV using USB or trusted file
+                    transfer; import and enable the tunnel.{{else}}Import the downloaded file or scan the QR from
+                    another screen; then switch on the tunnel.{{end}}</p>
+            </div>
+        </div>{{if .Readiness}}<section class="readiness-grid" aria-label="Network readiness">{{range .Readiness}}<aside
+                class="{{if .Ready}}notice{{end}}"><strong>{{.Network.Label}} · {{.Title}}</strong>
+                <p class="muted">{{.Detail}}</p>{{if $.Admin}}{{if not .Ready}}<a class="button quiet"
+                    href="/networks/{{.Network.ID}}/setup">Fix gateway setup</a>{{end}}{{else}}{{if not .Ready}}<p>Ask
+                    your network administrator to check gateway setup.</p>{{end}}{{end}}{{if .Configured}}{{if not
+                .Ready}}<p class="muted">Configuration export is paused until the gateway reports local readiness.</p>
+                {{end}}{{end}}
+            </aside>{{end}}</section>{{else}}<aside>{{if .OtherNetworks}}You do not have access to this selected
+            network. <a href="/connect?platform={{.DeviceType}}">Choose an authorised network</a>.{{else}}You have no
+            network access yet. Ask your administrator for an invitation.{{end}}</aside>{{end}}{{if .Networks}}<form
+            method="post" action="/connect">{{template "csrf" .}}<input type="hidden" name="platform"
+                value="{{.DeviceType}}">
+            <div class="form-grid"><label>Device name<input name="name" value="{{.Name}}"
+                        placeholder="{{if eq .DeviceType " android"}}my-android{{else if eq .DeviceType "ios"
+                        }}my-iphone{{else}}my-computer{{end}}" required maxlength="63"
+                        pattern="[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}" autocomplete="off"></label><label>Network<select
+                        name="network">{{range .Networks}}<option value="{{.ID}}" {{if eq .ID
+                            $.Selected}}selected{{end}}>{{.Label}}</option>{{end}}</select></label></div>
+            <div class="actions"><button name="format" value="conf">Download configuration</button>{{if and .QRAvailable
+                (ne .DeviceType "tv")}}<button class="quiet" name="format" value="qr">Show QR code</button>{{end}}</div>
+        </form>{{if not .QRAvailable}}<p class="muted">QR codes are unavailable on this server; file import works
+            without them.</p>{{end}}<p class="muted">Each export creates a device. Keep the configuration private and
+            delete it after import. To replace an old configuration, revoke the old device in <a href="/my-devices">My
+                devices</a>.</p>{{else}}<p>WireGuard configuration becomes available after the gateway reports
+            readiness. <a href="/docs/gateway">Gateway help</a>.</p>{{end}}
+    </article>{{if eq .DeviceType "linux"}}<article>
+        <p class="eyebrow">Linux · servers · Raspberry Pi</p>
+        <h2>Managed Linux agent</h2>
+        <p>Install once, then keep peer configuration current automatically. Choose your authorised network below.</p>
+        {{if .Loopback}}<aside>This server uses a development URL. Ask the administrator to configure <a
+                href="/docs/local">LAN HTTPS</a> before connecting another host.</aside>{{else}}{{if .PrivateCA}}<p>The
+            generated installation script embeds the public CA. Verify the fingerprint against the server log; only
+            manual enrolment requires a separate CA file.</p>
+        <pre>{{.Fingerprint}}</pre><a href="/downloads/ca.crt">Download CA certificate</a>{{end}}{{if not .Bundles}}
+        <aside>Agent downloads are not published yet. Ask the administrator to run <code>make bundles</code> or follow
+            the <a href="/docs/linux">manual Linux guide</a>.</aside>{{end}}{{range .Allowed}}<details {{if eq .ID
+            $.Selected}}open{{end}}>
+            <summary>{{.Label}} · {{.Prefix}}</summary>{{if $.Bundles}}<p>Paste this block into a Debian/Ubuntu
+                terminal. Open the approval link when prompted.</p><label>Installation commands<textarea class="command"
+                    readonly rows="14" spellcheck="false">{{index $.AgentCommands .ID}}</textarea></label>{{else}}<p>
+                With tunnelbunctl already installed:</p>
+            <pre>sudo tunnelbunctl join -server {{$.Issuer}} -network {{.ID}}{{if $.PrivateCA}} -ca "$HOME/tunnelbun-ca.crt"{{end}}
+sudo tunnelbunctl up</pre>{{end}}{{if $.Admin}}<p><a href="/networks/{{.ID}}/setup">Configure a gateway for {{.Label}}</a>
+            </p>{{end}}
+        </details>{{else}}<p>No networks assigned.</p>{{end}}{{end}}<p>Already have a device code? <a
+                class="button quiet" href="/activate">Activate a code</a></p><a href="/docs/linux">Linux installation
+            guide</a>
+    </article>{{end}}
+</div>{{else}}<aside class="notice"><strong>No VPN installation required.</strong> Keep your Chromecast or appliance on
+    its existing LAN. Follow the gateway steps below rather than creating a separate device configuration.</aside>
+{{end}}
+{{if or (eq .DeviceType "cast") (eq .DeviceType "tv") (eq .DeviceType "linux")}}<details class="panel" {{if eq
+    .DeviceType "cast" }}open{{end}}>
+    <summary>Televisions, Chromecast &amp; household devices</summary>
+    <div class="cards">
+        <article>
+            <p class="eyebrow">Has a remote and app store</p>
+            <h3>Google TV / Android TV</h3>
+            <p>Includes Chromecast with Google TV and Google TV Streamer. If WireGuard is available in the TV's Play
+                Store, install it, generate a separate configuration above and transfer the private file to the TV using
+                a trusted local file transfer or USB where supported. Import the file in WireGuard and enable the
+                tunnel. Not all TV models support file import.</p>
+            <p>Without a compatible VPN app, use the LAN gateway method instead.</p><a
+                href="/docs/chromecast#google-tv">TV setup instructions</a>
+        </article>
+        <article>
+            <p class="eyebrow">No installable VPN app</p>
+            <h3>Classic Chromecast, Ultra, Audio &amp; IoT</h3>
+            <p>Do not create a WireGuard configuration for these devices. Keep them connected to their existing Wi-Fi or
+                Ethernet. Set up a Tunnelbun gateway on that LAN and advertise its subnet. Enrolled clients can then
+                reach permitted IPv4 and IPv6 LAN addresses. Enable LAN discovery in gateway setup to find these
+                appliances automatically.</p>{{if .Admin}}{{range .Allowed}}<p><a class="button quiet"
+                    href="/networks/{{.ID}}/setup">Set up {{.Label}} gateway</a></p>{{end}}{{else}}<p>Ask your
+                administrator to set up the LAN gateway.</p>{{end}}{{range .Allowed}}<p><a class="button quiet"
+                    href="/networks/{{.ID}}/discovery">Discover devices on {{.Label}}</a></p>{{end}}<a
+                href="/docs/chromecast#classic">Classic Chromecast instructions</a>
+        </article>
+    </div>
+    <aside><strong>Want to cast to your TV?</strong> Keep your phone and Chromecast on the same local Wi-Fi for ordinary
+        casting. Use the discovery inventory to locate remote TVs. An optional managed Linux mDNS proxy can re-advertise
+        discovered services on a trusted remote LAN; native phone/TV Cast compatibility is not guaranteed. A TV’s
+        internet traffic is not automatically routed through Tunnelbun. <a href="/docs/chromecast">Read the complete TV
+            guide</a>.</aside>
+</details>{{else}}<p><a href="/my-devices">Check your devices</a> · <a
+        href="/connect?platform=cast{{if .Selected}}&amp;network={{.Selected}}{{end}}">Connect a television or
+        Chromecast</a> · <a href="/connect?platform=linux{{if .Selected}}&amp;network={{.Selected}}{{end}}">Set up a
+        managed Linux agent</a></p>{{end}}{{template "foot" .}}

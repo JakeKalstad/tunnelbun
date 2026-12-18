@@ -1,0 +1,26 @@
+{{template "head" .Layout}}<section class="narrow">
+    <h1>Activate a device</h1>
+    <p class="muted">Approve a managed device using the code shown on its screen.</p>{{if .Message}}<aside
+        role="status">{{.Message}}</aside>{{end}}{{if .Request}}<article>
+        <h2>Review connection</h2>
+        <p>Only approve a device you recognise.</p>
+        <dl>
+            <dt>Device</dt>
+            <dd>{{.Request.Name}}</dd>
+            <dt>Network</dt>
+            <dd>{{.Request.Network}}</dd>
+            <dt>Public key</dt>
+            <dd><code>{{.Request.PublicKey}}</code></dd>
+        </dl>
+        <form method="post" action="/activate">{{template "csrf" .}}<input type="hidden" name="code"
+                value="{{.Code}}"><button name="decision" value="allow">Connect device</button> <button class="quiet"
+                name="decision" value="deny">Deny</button></form>
+    </article>{{else}}<article>
+        <form method="post" action="/activate">{{template "csrf" .}}<label>Device code<input name="code"
+                    value="{{.Code}}" placeholder="ABCDE-12345" required maxlength="11" autocomplete="off"
+                    autocapitalize="characters" spellcheck="false" aria-describedby="code-help"></label>
+            <p class="muted" id="code-help">Enter the ten-character code shown on your device, including the hyphen.</p>
+            <button>Continue</button>
+        </form>
+    </article>{{end}}<p><a href="/docs/connect">Need help connecting?</a></p>
+</section>{{template "foot" .}}

@@ -1,0 +1,25 @@
+[Unit]
+Description=Tunnelbun private STUN/TURN relay (coturn)
+After=network-online.target tunnelbunctl.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tunnelbun-turn
+Group=tunnelbun-turn
+RuntimeDirectory=tunnelbun-turn
+RuntimeDirectoryMode=0700
+LoadCredential=turn.conf:/etc/tunnelbun/turn.conf
+ExecStartPre=+/usr/sbin/nft -f /etc/tunnelbun/turn.nft
+ExecStart=/usr/bin/turnserver -c ${CREDENTIALS_DIRECTORY}/turn.conf
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

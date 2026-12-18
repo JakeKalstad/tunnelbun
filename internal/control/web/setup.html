@@ -1,0 +1,204 @@
+{{template "head" .Layout}}<p class="breadcrumb"><a href="/networks">Networks</a> / <a
+        href="/networks/{{.Network.ID}}">{{.Network.Label}}</a> / Setup</p>
+<div class="heading">
+    <div>
+        <h1>Set up {{.Network.Label}}</h1>
+        <p class="muted">{{.Network.Prefix}} · {{.Network.Prefix6}} · {{.Issuer}}</p>
+    </div><div class="actions"><a href="/start?network={{.Network.ID}}">All setup goals</a><a href="/docs/gateway">Gateway guide</a></div>
+</div>
+{{if .Loopback}}<aside class="error">This controller is using a development/loopback URL. Set up <a
+        href="/docs/local">LAN HTTPS</a> before enrolling another machine.</aside>{{end}}
+{{if not .Bundles}}<aside>Agent bundles are not yet published. On the controller, run <code>make bundles</code> and
+    serve the resulting bin directory with <code>AGENT_DOWNLOAD_DIR</code>. <a href="/docs/linux">Manual
+        installation</a> remains available.</aside>{{end}}
+<section class="wizard" aria-label="Gateway setup wizard">{{template "wizard-nav" .Steps}}<div class="wizard-body">
+        <div class="wizard-main" data-step="{{.Step}}">{{if eq .Step "host"}}<article>
+                <h2>Choose a gateway machine</h2>{{if .Managed}}<aside class="notice">A managed agent is already
+                    enrolled here. Reuse it in Routing &amp; DNS, or use Upgrade existing agent below. Do not run a new
+                    enrolment on that host.</aside>{{end}}<p>Use a dedicated Debian/Ubuntu Linux host on the LAN you
+                    wish to reach. Its WireGuard UDP endpoint must be reachable by clients. For local use, find its LAN
+                    IP with <code>ip -br addr</code>; for remote use, use a reachable public IP and forward the UDP port
+                    on the router if necessary.</p>{{if .EndpointHints}}<details {{if not .Gateway.NodeID}}open{{end}}>
+                    <summary>Use this controller as the gateway?</summary>
+                    <p>These IP addresses belong to the controller host (or its container), not another machine. Choose
+                        one only if the gateway runs there and your devices can reach it.</p>
+                    <div class="actions">{{range .EndpointHints}}<a class="button quiet"
+                            href="/networks/{{$.Network.ID}}/setup?endpoint={{.}}">{{.}}</a>{{end}}</div>
+                </details>{{end}}<form method="get" action="/networks/{{.Network.ID}}/setup">
+                    <div class="form-grid"><label>Gateway device name<input name="name" value="{{.Name}}" required
+                                maxlength="63" pattern="[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}"></label><label>Reachable IP:UDP
+                            port<input name="endpoint" value="{{.Endpoint}}"
+                                placeholder="192.168.1.50:51820 or [fd12::50]:51820" required></label></div>
+                    <button>Generate installation commands</button>
+                </form>{{if and .GatewayInstall .Bundles}}<p>Paste the entire block on the gateway host. Open the
+                    printed approval link and approve the device; the command starts the service afterwards.</p>
+                <label>Gateway installation commands<textarea class="command" readonly rows="9"
+                        spellcheck="false">{{.GatewayInstall}}</textarea></label>
+                <p class="muted">Select all and copy. No enrolment secrets are embedded. The command refuses to
+                    overwrite an existing enrolment.</p><a
+                    href="/networks/{{$.Network.ID}}/setup?endpoint={{.Endpoint}}&amp;name={{.Name}}&amp;download=install">Download
+                    setup script</a>{{end}}<p><a class="button quiet"
+                        href="/networks/{{.Network.ID}}/setup?step=host">Refresh enrolled gateways</a></p>
+            </article>
+            {{if .Managed}}<article>
+                <details {{if not .Candidates}}open{{end}}>
+                    <summary>Repair an existing agent endpoint (no re-enrolment)</summary>
+                    <p>Set the reachable WireGuard UDP address of an enrolled Linux device. Existing exported WireGuard
+                        files must be replaced if the endpoint changes. For remote use, verify router UDP forwarding.
+                    </p>{{range .Managed}}<form method="post" action="/networks/{{$.Network.ID}}/endpoint">{{template
+                        "csrf" $}}<input type="hidden" name="node" value="{{.ID}}"><label>{{.Name}} endpoint<input
+                                name="endpoint" value="{{.Endpoint}}" placeholder="192.168.1.50:51820"
+                                required></label>{{if eq .ID $.SuggestedNode}}{{if $.EndpointSuggestions}}<p>
+                            Agent-reported local address suggestions: {{range $.EndpointSuggestions}}<code>{{.}}</code>
+                            {{end}}</p>{{end}}{{end}}<button class="quiet">Save endpoint</button></form>{{end}}
+                </details>
+            </article>{{end}}{{if .PrivateCA}}<details class="panel">
+                <summary>Server certificate and trust</summary>
+                <p>The generated installer includes the public CA; no manual certificate copy is needed. Copy commands
+                    only from a trusted dashboard and verify this fingerprint independently against your server startup
+                    log. For browser or manual setup, download the public certificate.</p>
+                <pre>{{.Fingerprint}}</pre><a class="button quiet" href="/downloads/ca.crt">Download CA certificate</a>
+                <a href="/docs/local">Trust instructions</a>
+            </details>{{end}}
+            {{if and .Upgrade .Bundles}}<details>
+                <summary>Upgrade an existing Linux agent</summary>
+                <p>Preserves existing enrolment, migrates the standard V9 agent state to its own private directory, and
+                    updates the generated gateway override. Stop any manually launched agent first. Custom state paths
+                    or service overrides require manual migration. Run on the enrolled host, then refresh readiness.</p>
+                <label>Upgrade commands<textarea class="command" readonly rows="10"
+                        spellcheck="false">{{.Upgrade}}</textarea></label><a
+                    href="/networks/{{$.Network.ID}}/setup?download=upgrade">Download upgrade script</a>
+            </details>{{end}}{{if and .Install .Bundles}}<details>
+                <summary>Install a managed Linux agent (not a gateway)</summary><label>Agent installation
+                    commands<textarea class="command" readonly rows="15"
+                        spellcheck="false">{{.Install}}</textarea></label>
+            </details>{{end}}{{else if eq .Step "routing"}}<article>
+                <h2>Assign the gateway</h2>{{if .Candidates}}<form method="post" action="/gateway">{{template "csrf"
+                    .}}<input type="hidden" name="network" value="{{.Network.ID}}"><input type="hidden" name="return"
+                        value="setup"><label>Enrolled gateway<select name="node" required>
+                            <option value="">Select a device</option>{{range .Candidates}}<option value="{{.ID}}" {{if
+                                eq .ID $.SuggestedNode}}selected{{end}}>{{.Name}} · {{.IP}} · {{.Endpoint}}</option>
+                            {{end}}
+                        </select></label>{{if .LANHints}}<p><strong>Detected on suggested gateway:</strong> {{range
+                        .LANHints}}<a class="button quiet"
+                            href="/networks/{{$.Network.ID}}/setup?candidate={{$.SuggestedNode}}&amp;suggest_lan={{.Interface}}">{{.Interface}}:
+                            {{.Prefix}}</a> {{end}}</p>
+                    <p class="muted">Only likely physical LAN interfaces are suggested. Virtual interfaces require
+                        explicit manual configuration. Leave blank for overlay-only.</p>{{else}}<p class="muted">No
+                        fresh interface report yet. Start or upgrade the agent, then refresh.</p>{{end}}{{if gt (len
+                    .Candidates) 1}}<div class="actions">{{range .Candidates}}<a class="button quiet"
+                            href="/networks/{{$.Network.ID}}/setup?candidate={{.ID}}">Inspect {{.Name}}</a>{{end}}</div>
+                    {{end}}<div class="form-grid"><label>Home LAN CIDR (optional)<input name="subnet" value="{{.DraftSubnet}}" placeholder="192.168.1.0/24"></label><label>IPv6 LAN prefix
+                            (optional)<input name="subnet6" value="{{.DraftSubnet6}}"
+                                placeholder="fd12:3456:789a:1::/64"></label></div>
+                    <p class="muted">Use a network CIDR (e.g. 192.168.1.0/24, not 192.168.1.50/24). Leave IPv6 blank if
+                        you only have link-local IPv6. Use the actual on-link IPv6 prefix, not fe80::/64 or ::/0. The
+                        gateway uses scoped NAT66 for advertised LAN access.</p><label class="check"><input
+                            type="checkbox" name="discovery" value="1" {{if .DraftDiscovery}}checked{{end}}> Discover
+                        Chromecast, AirPlay, printers and other LAN services (mDNS/DNS-SD and SSDP)</label>
+                    <p class="muted">Leave both LAN fields blank and discovery unchecked for VPN devices only. Add the
+                        LAN containing your TV or printer to reach those devices by IP. It must not overlap another
+                        network.</p><label class="check"><input type="checkbox" name="dns" value="1" {{if
+                            .DraftDNS}}checked{{end}}> Enable DNS protection for clients (requires local DNS resolver setup)</label><button>Save gateway and continue</button>
+                    <p class="muted">Gateway changes may temporarily pause the tunnel until the advertised prefixes and
+                        firewall match. Continue to Apply to complete setup.</p>
+                </form>{{else}}<p>No eligible gateway has enrolled yet. Complete step 1, approve the device and refresh
+                    this page.</p>{{end}}
+            </article>
+            {{else if eq .Step "apply"}}<article>
+                <h2>Enable forwarding and DNS</h2>{{if .Gateway.NodeID}}<dl>
+                    <dt>Selected gateway</dt>
+                    <dd>{{.GatewayNode.Name}} · {{.GatewayNode.IP}} · {{.GatewayNode.Endpoint}}</dd>
+                    <dt>LAN</dt>
+                    <dd>{{if or .Gateway.Subnet .Gateway.Subnet6}}{{.Gateway.Subnet}} {{.Gateway.Subnet6}}{{else}}VPN
+                        only{{end}}</dd>
+                </dl>
+                <p>The generated command selects the LAN interface when the advertised prefixes match exactly one active
+                    interface. If ambiguous, specify it below. Existing firewall rules must permit the WireGuard UDP
+                    port and intended traffic; Tunnelbun does not override them.</p>{{if or .Gateway.Subnet
+                .Gateway.Subnet6}}<form method="get" action="/networks/{{.Network.ID}}/setup"><label>LAN interface<input
+                            name="lan" value="{{.LAN}}" placeholder="auto or enp3s0"></label><button>Generate gateway
+                        configuration</button></form>{{end}}{{if .Finish}}<label>Gateway configuration commands<textarea
+                        class="command" readonly rows="9" spellcheck="false">{{.Finish}}</textarea></label>
+                <p>Run only on the selected gateway, using the current binary and service. Existing gateways must
+                    upgrade their binary and install the bundled unit files first. This enables IPv4 and IPv6 forwarding
+                    on the host and manages a dedicated nftables table; use a dedicated trusted host. It does not change
+                    other firewall tables.</p>{{if .Bundles}}<a
+                    href="/networks/{{$.Network.ID}}/setup?lan={{.LAN}}&amp;download=gateway">Download configuration
+                    script</a>{{end}}{{end}}{{if .FirewallHelp}}<details>
+                    <summary>Firewall checks and narrowly scoped UFW rules</summary>
+                    <p>Run on the selected gateway; review existing policy before applying. Do not open ports on the WAN
+                        unless required for your deployment. These commands assume the standard bun0 interface and a
+                        controller running on this host.</p>
+                    <pre>{{.FirewallHelp}}</pre>
+                    <p>For a separate controller apply its HTTPS rule on that host instead. LAN forwarding rules, router
+                        port forwarding and upstream firewalls still require explicit review.</p>
+                </details>{{end}}<p>Check <code>sudo wg show bun0</code> for handshakes after connecting a client.
+                    Dashboard agent contact does not establish that forwarding works. Test both IP families. {{if
+                    .Gateway.Discovery}}<a href="/networks/{{.Network.ID}}/discovery">View discovered LAN devices</a>
+                    after the first scan.{{end}} {{if .Gateway.DNS}}After applying, continue to Verify for the DNS-only setup and repair steps.{{end}}</p>{{else}}<p>Assign a gateway in step 2 to generate its
+                    commands.</p>{{end}}
+            </article>
+            {{if and .Upgrade .Bundles}}<details>
+                <summary>Need to upgrade the enrolled agent first?</summary>
+                <p>Preserves the current enrolment. Run on the selected host before applying gateway configuration.</p>
+                <textarea class="command" readonly rows="8" aria-label="Upgrade commands">{{.Upgrade}}</textarea><a
+                    href="/networks/{{.Network.ID}}/setup?download=upgrade">Download upgrade script</a>
+            </details>{{end}}{{else if eq .Step "verify"}}<h2>Verify gateway readiness</h2>
+            <aside class="{{if .Readiness.Ready}}notice{{end}}"><strong>{{.Readiness.Title}}</strong>
+                <p>{{.Readiness.Detail}}</p>{{if not .Readiness.Health.Observed.IsZero}}<p class="muted">Last agent
+                    report: {{.Readiness.Health.Observed.Format "2006-01-02 15:04:05 MST"}} · Tunnel {{if
+                    .Readiness.Health.Tunnel}}up{{else}}not ready{{end}} · Firewall {{if
+                    .Readiness.Health.Firewall}}present{{else}}not confirmed{{end}} · IPv4 forwarding {{if
+                    .Readiness.Health.Forward4}}on{{else}}off{{end}} · IPv6 forwarding {{if
+                    .Readiness.Health.Forward6}}on{{else}}off{{end}} · DNS v4/v6 {{if
+                    .Readiness.Health.DNS4}}OK{{else}}not confirmed{{end}} / {{if .Readiness.Health.DNS6}}OK{{else}}not
+                    confirmed{{end}} · {{if .Readiness.Health.Handshake}}Recent peer handshake observed{{else}}No recent
+                    peer handshake{{end}}. {{.Readiness.Health.Error}}</p>{{end}}<a class="button quiet"
+                    href="/networks/{{.Network.ID}}/setup?step=verify">Refresh readiness</a>
+            </aside>
+            {{if .Gateway.DNS}}{{template "dns-guide" .DNSGuide}}{{end}}
+            <p>Local gateway readiness is not proof of a remote connection. Connect a client, then confirm its recent
+                handshake and traffic on the Devices page.</p>
+            <div class="actions"><a class="button quiet" href="/devices?network={{.Network.ID}}">Inspect devices</a>{{if
+                .Gateway.DNS}}<a class="button quiet" href="/dns?network={{.Network.ID}}">Check DNS</a>{{end}}</div>
+            {{else if eq .Step "devices"}}<article>
+                <h2>Connect and verify clients</h2>
+                <div class="actions">{{if .Readiness.Ready}}<a class="button"
+                        href="/connect?network={{.Network.ID}}&amp;platform=android">Connect Android</a><a
+                        class="button quiet" href="/connect?network={{.Network.ID}}&amp;platform=linux">Connect laptop /
+                        Linux</a>{{else}}<p>Complete the Verify step before creating mobile configurations.</p>{{end}}<a
+                        class="button quiet" href="/dns?network={{.Network.ID}}">Verify DNS protection</a><a
+                        class="button quiet" href="/relay">Set up RTC relay</a><a class="button quiet"
+                        href="/onboarding?network={{.Network.ID}}">Share link or QR</a><a
+                        href="/docs/chromecast">Chromecast setup</a><a class="button quiet"
+                        href="/networks/{{.Network.ID}}/discovery">Discover LAN devices</a></div>
+            </article>{{end}}<div class="wizard-actions">{{if eq .Step "host"}}{{if .Candidates}}<a class="button"
+                    href="?step=routing">Continue to routing</a>{{else}}<span class="muted">Enrol or repair a gateway to
+                    continue.</span>{{end}}{{else if eq .Step "routing"}}<a class="button quiet"
+                    href="?step=host">Back</a>{{if .Readiness.Configured}}<a class="button quiet" href="?step=apply">Use
+                    saved settings</a>{{end}}{{else if eq .Step "apply"}}<a class="button quiet"
+                    href="?step=routing">Back</a>{{if .Gateway.NodeID}}<a class="button" href="?step=verify">Continue to
+                    verification</a>{{end}}{{else if eq .Step "verify"}}<a class="button quiet"
+                    href="?step=apply">Back</a>{{if .Readiness.Ready}}<a class="button" href="?step=devices">Continue to
+                    devices</a>{{end}}{{else}}<a class="button quiet" href="?step=verify">Back</a><a class="button"
+                    href="/networks/{{.Network.ID}}">Return to network</a>{{end}}</div>
+        </div>
+        <aside class="wizard-summary">
+            <h3>Network summary</h3>
+            <dl>
+                <dt>Gateway</dt>
+                <dd>{{if .GatewayNode.ID}}{{.GatewayNode.Name}}{{else}}Not assigned{{end}}</dd>
+                <dt>Readiness</dt>
+                <dd>{{.Readiness.Title}}</dd>
+                <dt>IPv4 overlay</dt>
+                <dd><code>{{.Network.Prefix}}</code></dd>
+                <dt>LAN routing</dt>
+                <dd>{{if or .Gateway.Subnet .Gateway.Subnet6}}{{.Gateway.Subnet}} {{.Gateway.Subnet6}}{{else}}Overlay
+                    only{{end}}</dd>
+                <dt>DNS</dt>
+                <dd>{{if .Gateway.DNS}}Configured{{else}}Off{{end}}</dd>
+            </dl><a href="?step=verify">Refresh and verify</a>
+        </aside>
+    </div>
+</section>{{template "foot" .}}

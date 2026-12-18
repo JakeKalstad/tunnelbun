@@ -1,0 +1,106 @@
+{{template "head" .Layout}}<div class="heading">
+    <div>
+        <h1>AI agents &amp; automation</h1>
+        <p class="muted">Deploy an agent inside a private network or grant it management access.</p>
+    </div>
+</div>
+<div class="cards">
+    <article>
+        <p class="eyebrow">Run inside the VPN</p>
+        <h2>Deploy an agent</h2>
+        <p>Give Hermes, vLLM or another Linux process its own WireGuard device without changing your host network.</p><a
+            class="button" href="/connect?platform=agent">Set up isolated agent</a>
+    </article>
+    <article>
+        <p class="eyebrow">Operate the network</p>
+        <h2>API &amp; MCP</h2>
+        <p>Grant revocable access to one network. Read-only is the default.</p><code>{{.Issuer}}/mcp</code>
+        <p><code>{{.Issuer}}/api/v1/automation/</code></p>
+    </article>
+</div>{{if .Secret}}<section class="notice">
+    <h2>Save your access key now</h2>
+    <p>Shown only once. Store in a secret manager, not prompts or logs.</p>
+    <pre>{{.Secret}}</pre>
+    <p>Authorization: <code>Bearer YOUR_KEY</code>.</p>
+</section>{{end}}<div class="cards">
+    <article>
+        <h2>Create access key</h2>{{if .Networks}}<form method="post" action="/automation">{{template "csrf"
+            .Layout}}<label>Name<input name="name" required maxlength="63"
+                    placeholder="hermes"></label><label>Network<select name="network" required>{{range .Networks}}
+                    <option value="{{.ID}}">{{.Label}}</option>{{end}}</select></label><label>Access<select
+                    name="scope">
+                    <option value="read">Read only</option>
+                    <option value="devices">Read + enrol/revoke own static devices</option>{{if .Admin}}<option
+                        value="network">Network operator · devices + DNS policy</option>{{end}}
+                </select></label><label>Expires<select name="days">
+                    <option value="1">1 day</option>
+                    <option value="7">7 days</option>
+                    <option value="30">30 days</option>
+                </select></label>
+            <p class="muted">Changing your password or account permissions invalidates existing keys. Reissue them when
+                necessary.</p><button>Create key</button>
+        </form>{{else}}<p>No authorised networks. Ask your administrator to grant access first.</p>{{end}}
+    </article>
+    <article>
+        <h2>Active access keys</h2>{{range .Keys}}<div class="heading">
+            <div><strong>{{.Name}}</strong>
+                <p class="muted">{{.Network}} · {{.Scope}} · {{.Expires.Format "2006-01-02"}}</p>
+            </div>
+            <form method="post" action="/automation">{{template "csrf" $.Layout}}<input type="hidden" name="action"
+                    value="revoke"><input type="hidden" name="id" value="{{.ID}}"><button class="quiet">Revoke</button>
+            </form>
+        </div>{{else}}<p class="muted">No active access keys.</p>{{end}}
+    </article>
+</div>
+{{if .Admin}}
+<section class="cards">
+    <article>
+        <h2>Agent service identities</h2>
+        <p>Independent read-only credentials for a single network. These do not inherit your account permissions.</p>
+        <form method="post" action="/automation">
+            {{template "csrf" .Layout}}
+            <input type="hidden" name="action" value="service-create">
+            <label>Name<input name="name" required maxlength="63" placeholder="research-agent"></label>
+            <label>Network
+                <select name="network" required>
+                    {{range .Networks}}<option value="{{.ID}}">{{.Label}}</option>{{end}}
+                </select>
+            </label>
+            <label>Expires
+                <select name="days">
+                    <option value="1">1 day</option>
+                    <option value="7">7 days</option>
+                    <option value="30">30 days</option>
+                </select>
+            </label>
+            <button>Create service identity</button>
+        </form>
+    </article>
+    <article>
+        <h2>Active service identities</h2>
+        {{range .ServiceKeys}}
+        <div class="heading">
+            <div>
+                <strong>{{.Name}}</strong>
+                <p class="muted">{{.Network}} · Read only · {{.Expires.Format "2006-01-02"}}</p>
+            </div>
+            <form method="post" action="/automation">
+                {{template "csrf" $.Layout}}
+                <input type="hidden" name="action" value="service-revoke">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <button class="quiet">Revoke</button>
+            </form>
+        </div>
+        {{else}}<p class="muted">No active service identities.</p>{{end}}
+    </article>
+</section>
+{{end}}
+<details>
+    <summary>Connection details</summary>
+    <p>MCP Streamable HTTP (2025-11-25, JSON responses), bearer authentication. REST tools use POST with a JSON object.
+        Configure the private CA in your client. A scoped OpenAPI document is available at
+        <code>{{.Issuer}}/api/v1/automation/openapi.json</code>; Prometheus gauges are at
+        <code>{{.Issuer}}/api/v1/automation/metrics</code>. Both require a bearer key.</p>
+    <p>Tools: network_status, list_devices, cluster_inventory, dns_policy. Optional: enroll_device (name, public_key),
+        revoke_device (id, confirm). Network operators may also set_dns_policy (block, allow, confirm).</p>
+</details>{{template "foot" .Layout}}

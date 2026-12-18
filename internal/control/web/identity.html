@@ -1,0 +1,117 @@
+{{template "head" .Layout}}<div class="heading">
+    <div>
+        <h1>Identity &amp; access</h1>
+        <p class="muted">Issuer: <code>{{.Issuer}}</code></p>
+    </div><a href="/docs/identity">Identity guide</a>
+</div>
+<nav class="tabs" aria-label="Identity sections"><a href="/identity?tab=users" {{if eq .Tab "users"
+        }}aria-current="page" {{end}}>Users</a><a href="/identity?tab=groups" {{if eq .Tab "groups"
+        }}aria-current="page" {{end}}>Groups</a><a href="/identity?tab=clients" {{if eq .Tab "clients"
+        }}aria-current="page" {{end}}>Applications</a><a href="/identity?tab=ldap" {{if eq .Tab "ldap"
+        }}aria-current="page" {{end}}>LDAP import</a><a href="/identity?tab=audit" {{if eq .Tab "audit"
+        }}aria-current="page" {{end}}>Identity audit</a></nav>{{if .Message}}<aside role="status">{{.Message}}</aside>
+{{end}}{{if .Secret}}<aside>
+    <h2>Client secret (shown once)</h2><code class="secret">{{.Secret}}</code>
+    <p>Store securely now. It cannot be retrieved later.</p>
+</aside>{{end}}{{if eq .Tab "users"}}<h2>Users</h2>
+<form class="filters" method="get"><input type="hidden" name="tab" value="users"><label>Search users<input type="search"
+            name="q" value="{{.Query}}" placeholder="Username, name or email"></label><button>Filter</button><a
+        href="/identity">Clear</a></form>
+<div class="cards">{{range .Data.Users}}<article>
+        <h3>{{.Username}}</h3>
+        <p class="muted">Subject: <code>{{.ID}}</code><br>{{if eq .Source "local"}}Local account{{else}}LDAP
+            import{{end}}<br>{{if .HasPassword}}Password set{{else}}No local password — sign-in unavailable{{end}}</p>
+        <details>
+            <summary>Edit account</summary>
+            <form method="post" action="/identity/user-update"><input type="hidden" name="csrf"
+                    value="{{$.CSRF}}"><input type="hidden" name="username" value="{{.Username}}"><label>Display
+                    name<input name="name" value="{{.Name}}"></label><label>Email<input name="email" type="email"
+                        value="{{.Email}}"></label><label>Set new password<input name="password" type="password"
+                        minlength="12" autocomplete="new-password"></label>
+                <fieldset>
+                    <legend>Groups</legend>{{$u := .}}{{range $.Data.Groups}}<label class="check"><input type="checkbox"
+                            name="groups" value="{{.Name}}" {{if member $u.Groups .Name}}checked{{end}}>{{.Name}} {{if
+                        .Description}}<small>{{.Description}}</small>{{end}}</label>{{end}}
+                </fieldset><label class="check"><input type="checkbox" name="disabled" value="1" {{if
+                        .Disabled}}checked{{end}}>Disabled</label><button>Save user</button>
+            </form>
+        </details>
+    </article>{{end}}<article>
+        <h3>Create user</h3>
+        <form method="post" action="/identity/user-create"><input type="hidden" name="csrf"
+                value="{{.CSRF}}"><label>Username<input name="username" required></label><label>Display name<input
+                    name="name"></label><label>Email<input name="email" type="email"></label><label>Password<input
+                    name="password" type="password" required minlength="12"
+                    autocomplete="new-password"></label><button>Create user</button></form>
+    </article>
+</div>{{template "pager" .Pagination}}{{end}}{{if eq .Tab "groups"}}<h2>Groups</h2>
+<div class="cards">{{range .Data.Groups}}<article>
+        <h3>{{.Name}}</h3>
+        <p>{{.Description}}</p>{{if ne .Name "tunnelbun-admins"}}<details>
+            <summary>Delete group</summary>
+            <p>This can remove access. Continue only if intended.</p>
+            <form method="post" action="/identity/group-delete"><input type="hidden" name="csrf"
+                    value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}"><button class="danger">Confirm
+                    delete group</button></form>
+        </details>{{end}}
+    </article>{{end}}<article>
+        <h3>Create group</h3>
+        <form method="post" action="/identity/group-create"><input type="hidden" name="csrf"
+                value="{{.CSRF}}"><label>Name<input name="name" required
+                    value="{{.GroupDraft}}"></label><label>Description<input name="description"></label><button>Create
+                group</button></form>
+    </article>
+</div>{{template "pager" .Pagination}}{{end}}{{if eq .Tab "clients"}}<h2>OIDC applications</h2>
+<div class="cards">{{range .Data.Clients}}<article>
+        <h3>{{.ID}}</h3>
+        <p>{{.Name}} · {{if .Public}}Public / PKCE{{else}}Confidential / PKCE{{end}}</p>
+        <p><code>{{.RedirectURI}}</code></p>
+        <details>
+            <summary>Revoke client</summary>
+            <p>This can remove access. Continue only if intended.</p>
+            <form method="post" action="/identity/client-delete"><input type="hidden" name="csrf"
+                    value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button class="danger">Confirm
+                    revoke client</button></form>
+        </details>
+    </article>{{end}}<article>
+        <h3>Register application</h3>
+        <form method="post" action="/identity/client-create"><input type="hidden" name="csrf"
+                value="{{.CSRF}}"><label>Client ID<input name="id" required></label><label>Display name<input
+                    name="name"></label><label>Exact redirect URI<input name="redirect" type="url"
+                    required></label><label class="check"><input type="checkbox" name="public" value="1">Public client
+                (no secret)</label><button>Register client</button></form>
+    </article>
+</div>{{template "pager" .Pagination}}{{end}}{{if eq .Tab "ldap"}}<h2>LDAP import</h2>
+<article>
+    <p>Import accounts and direct memberOf groups over certificate-verified LDAPS. Bind credentials are not saved.
+        Imported accounts require a local password before they can sign in.</p>
+    <form method="post" action="/identity/ldap-import"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>LDAPS
+            URL<input name="url" type="url" placeholder="ldaps://ldap.example.com:636" required></label><label>Bind
+            DN<input name="bind_dn" required></label><label>Bind password<input name="bind_password" type="password"
+                required autocomplete="off"></label><label>Search base DN<input name="base_dn"
+                placeholder="ou=people,dc=example,dc=com" required></label><label>User filter<input name="filter"
+                value="(objectClass=inetOrgPerson)"></label><label>Username attribute<input name="attribute"
+                value="uid"></label><button formaction="/identity/ldap-test" class="quiet">Test connection</button>
+        <button>Connect and import</button></form>
+</article>{{template "pager" .Pagination}}{{end}}{{if eq .Tab "audit"}}<h2>Identity audit</h2>
+<div class="table">
+    <table>
+        <thead>
+            <tr>
+                <th>UTC</th>
+                <th>Actor</th>
+                <th>Action</th>
+                <th>Target</th>
+            </tr>
+        </thead>
+        <tbody>{{range .Data.Audit}}<tr>
+                <td>{{.At.Format "2006-01-02 15:04:05"}}</td>
+                <td>{{.Actor}}</td>
+                <td>{{.Action}}</td>
+                <td>{{.Target}}</td>
+            </tr>{{else}}<tr>
+                <td colspan="4">No changes yet.</td>
+            </tr>{{end}}</tbody>
+    </table>
+</div>{{template "pager" .Pagination}}{{end}}<p><a href="/.well-known/openid-configuration">OIDC discovery</a> · <a
+        href="/oidc/jwks">Signing keys (JWKS)</a></p>{{template "foot" .}}

@@ -1,0 +1,10 @@
+SELECT 'audit cursor or global sequence' AS violation
+WHERE NOT EXISTS (SELECT 1 FROM audit_cursor WHERE id=1 AND last_id=(SELECT COALESCE(MAX(id),0) FROM audit_events) AND last_id=(SELECT COUNT(*) FROM audit_events)) OR EXISTS (SELECT 1 FROM audit_events WHERE id<=0)
+UNION ALL SELECT 'domain audit sequence' WHERE EXISTS (SELECT source FROM audit_events GROUP BY source HAVING MIN(sequence)<>1 OR MAX(sequence)<>COUNT(*) OR source NOT IN ('network','identity'))
+UNION ALL SELECT 'active and retired network overlap' WHERE EXISTS (SELECT 1 FROM networks n JOIN retired_networks r ON r.id=n.id)
+UNION ALL SELECT 'duplicate device identity or public key' WHERE EXISTS (SELECT public_key FROM devices GROUP BY public_key HAVING COUNT(*)>1) OR EXISTS (SELECT 1 FROM devices d JOIN retired_devices r ON r.id=d.id OR r.public_key=d.public_key)
+UNION ALL SELECT 'revoked device token' WHERE EXISTS (SELECT 1 FROM devices WHERE revoked=true AND token_hash<>'')
+UNION ALL SELECT 'revoked gateway' WHERE EXISTS (SELECT 1 FROM network_gateways g JOIN devices d ON d.id=g.node_id WHERE d.revoked=true)
+UNION ALL SELECT 'recovery code without MFA' WHERE EXISTS (SELECT 1 FROM recovery_codes r LEFT JOIN mfa_credentials m ON m.user_id=r.user_id WHERE m.user_id IS NULL)
+UNION ALL SELECT 'retired access group' WHERE EXISTS (SELECT 1 FROM groups g JOIN retired_networks n ON g.name='tunnelbun-' || n.id)
+UNION ALL SELECT 'retired unused invitation' WHERE EXISTS (SELECT 1 FROM identity_invites i JOIN retired_networks n ON n.id=i.network_id WHERE i.used_by='' AND i.revoked=false)

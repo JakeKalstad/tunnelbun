@@ -1,0 +1,113 @@
+{{template "head" .Layout}}
+<p class="breadcrumb"><a href="/">Overview</a> / <a href="/start">Guided setup</a>{{if .Goal.ID}} / {{.Goal.Title}}{{end}}</p>
+<div class="heading">
+    <div>
+        <h1>{{if .Goal.ID}}{{.Goal.Title}}{{else}}What would you like to set up?{{end}}</h1>
+        <p class="muted">{{if .Goal.ID}}{{.Goal.Description}}{{else}}Choose an outcome. Tunnelbun will guide you through the necessary steps.{{end}}</p>
+    </div>
+    <a class="button quiet" href="/">Return to overview</a>
+</div>
+{{if not .Goal.ID}}
+    <div class="goal-grid">
+        {{range .Goals}}
+        <article class="goal-card">
+            <h2>{{.Title}}</h2>
+            <p>{{.Description}}</p>
+            <a class="button quiet" href="/start?goal={{.ID}}{{if $.Selected.ID}}&amp;network={{$.Selected.ID}}{{end}}">{{.Action}}</a>
+        </article>
+        {{end}}
+    </div>
+{{else if not .Selected.ID}}
+    <div class="setup-choice">
+        {{if .Admin}}
+        <article>
+            <h2>Give your network a name</h2>
+            <p>This creates a new private network only when you submit. Tunnelbun allocates private addresses for you.</p>
+            <form method="post" action="/start">
+                {{template "csrf" .Layout}}
+                <input type="hidden" name="goal" value="{{.Goal.ID}}">
+                <label>Network name
+                    <input name="name" required maxlength="100" value="{{.Draft.Name}}" placeholder="My private network">
+                </label>
+                <details{{if .Error}} open{{end}}>
+                    <summary>Advanced network settings</summary>
+                    <label>Network ID (optional)<input name="id" maxlength="54" pattern="[a-z0-9][a-z0-9-]{0,53}" value="{{.Draft.ID}}" placeholder="Generated from name"></label>
+                    <label>IPv4 range (optional)<input name="prefix" value="{{.Draft.Prefix}}" placeholder="Automatically assigned"></label>
+                    <label>IPv6 ULA (optional)<input name="prefix6" value="{{.Draft.Prefix6}}" placeholder="Automatically assigned"></label>
+                </details>
+                <button>Create network &amp; continue</button>
+            </form>
+        </article>
+        {{end}}
+        <article>
+            <h2>Use an existing network</h2>
+            {{if .Networks}}
+            <form method="get" action="/start">
+                <input type="hidden" name="goal" value="{{.Goal.ID}}">
+                <label>Choose network
+                    <select name="network" required>
+                        <option value="">Select a network</option>
+                        {{range .Networks}}<option value="{{.ID}}">{{.Label}}</option>{{end}}
+                    </select>
+                </label>
+                <button class="quiet">Continue</button>
+            </form>
+            {{else}}
+            <p>{{if .Admin}}No networks yet. Create your first network to begin.{{else}}Ask an administrator to grant access to a network before continuing.{{end}}</p>
+            {{end}}
+        </article>
+    </div>
+{{else}}
+    <section class="panel journey-overview">
+        <div>
+            <h2>{{.Selected.Label}}</h2>
+            <p class="muted">Your selected network · <code>{{.Selected.Prefix}}</code></p>
+        </div>
+        <a class="button quiet" href="/start?goal={{.Goal.ID}}">Change network</a>
+    </section>
+    <ol class="journey-list">
+        {{range .Actions}}
+        <li>
+            <article>
+                <div class="heading">
+                    <div>
+                        <h2>{{.Title}}</h2>
+                        <p class="muted">{{.Detail}}</p>
+                    </div>
+                    {{if .Status}}<span class="status-pill">{{.Status}}</span>{{end}}
+                </div>
+                {{if .URL}}<a class="button" href="{{.URL}}">{{.Label}}</a>{{end}}
+            </article>
+        </li>
+        {{end}}
+        {{if eq .Goal.ID "local-dns"}}
+        <li>
+            <article>
+                <h2>Enable browsing protection on the gateway</h2>
+                {{if .LocalCommands}}
+                <p>On <strong>{{.GatewayName}}</strong>, run the following after upgrading to the current agent. This applies the resolver to the gateway's system DNS and retains the local preference after a reboot.</p>
+                <pre>sudo tunnelbunctl check-gateway -id {{.GatewayID}} &amp;&amp; sudo tunnelbunctl dns-local -persist
+resolvectl status
+dig tunnelbun-block-test.invalid</pre>
+                <p>Expect the gateway's overlay DNS addresses and the routing domain <code>~.</code> on the Tunnelbun interface. The test domain should return no address. Browser Secure DNS and applications using their own encrypted DNS may bypass this setting.</p>
+                <details>
+                    <summary>Turn off local browsing protection</summary>
+                    <pre>sudo tunnelbunctl dns-local -off</pre>
+                    <p>This removes the saved local preference and restores ordinary per-link DNS routing. It does not turn off DNS for other devices.</p>
+                </details>
+                <a class="button quiet" href="/dns?network={{.Selected.ID}}">Open DNS activity</a>
+                {{else}}
+                <p>First complete the gateway DNS setup and wait for both resolver health probes to pass. Then return here.</p>
+                <a class="button" href="/start?goal=local-dns&amp;network={{.Selected.ID}}">Refresh readiness</a>
+                {{end}}
+            </article>
+        </li>
+        {{end}}
+    </ol>
+    <div class="actions">
+        <a class="button quiet" href="/start?network={{.Selected.ID}}">Choose another setup goal</a>
+        <a class="button quiet" href="/">Return to overview</a>
+        {{if .Admin}}<a href="/networks/{{.Selected.ID}}">Manage network</a>{{end}}
+    </div>
+{{end}}
+{{template "foot" .}}

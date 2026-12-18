@@ -1,0 +1,118 @@
+{{template "head" .Layout}}
+<div class="heading">
+    <div>
+        <h1>Agents</h1>
+        <p class="muted">Control your approved AI workloads and see their latest reported state.</p>
+    </div>
+    <div class="actions">
+        <a class="button quiet" href="/agents">Refresh</a>
+        <a class="button" href="/quickstart-ai">AI quick start</a>
+        <a class="button quiet" href="/connect?platform=agent">Deploy a custom agent</a>
+    </div>
+</div>
+<div class="cards">
+    <article>
+        <h2>Connect an execution host</h2>
+        <p>Register the Linux machine that will run your agents. Only workloads approved by its local administrator can be controlled here.</p>
+        <form method="post" action="/agents">
+            {{template "csrf" .Layout}}
+            <input type="hidden" name="action" value="register">
+            <label>Host name
+                <input name="name" required maxlength="63" placeholder="inference-host">
+            </label>
+            <button>Register host</button>
+        </form>
+    </article>
+    <article>
+        <h2>How it works</h2>
+        <p>Deploy a workload with its own VPN profile, then opt in to host polling. The host reports systemd state, not application health.</p>
+        <p>Host management requires HTTPS. See <a href="/docs/agents">Execution host setup</a>.</p>
+        <p class="muted">Credentials and arbitrary executable commands are never sent to managed workloads through this workspace.</p>
+    </article>
+</div>
+{{if .Token}}
+<section class="panel">
+    <h2>Save your host credentials</h2>
+    <p>These credentials are displayed only in this registration response. Copy them into the root-only host configuration; do not put the token in a command line.</p>
+    <label>Host ID
+        <input readonly value="{{.HostID}}">
+    </label>
+    <label>Host token
+        <input readonly value="{{.Token}}">
+    </label>
+    <p><a href="/docs/agents">Continue with host setup</a></p>
+</section>
+{{end}}
+{{range $id, $host := .Hosts}}
+<section class="panel">
+    <div class="heading">
+        <div>
+            <h2>{{$host.Name}}</h2>
+            {{if $host.Revoked}}
+            <span class="status-pill danger">Revoked</span>
+            {{else if $host.Seen.IsZero}}
+            <span class="status-pill warn">Awaiting first report</span>
+            {{else}}
+            <p class="muted">Last report: {{$host.Seen.Format "2006-01-02 15:04:05 MST"}}</p>
+            {{end}}
+        </div>
+        {{if not $host.Revoked}}
+        <form method="post" action="/agents">
+            {{template "csrf" $.Layout}}
+            <input type="hidden" name="host" value="{{$id}}">
+            <button name="action" value="revoke" class="quiet">Revoke host access</button>
+        </form>
+        {{end}}
+    </div>
+    {{if $host.Revoked}}
+    <p>Remote management is disabled. Running workloads are not terminated by host revocation.</p>
+    {{else}}
+    <div class="cards">
+        {{range $name, $work := $host.Workloads}}
+        <article>
+            <h3>{{$name}}</h3>
+            <p>
+                {{if eq $work.State "active"}}<span class="status-pill good">Running</span>
+                {{else if eq $work.State "failed"}}<span class="status-pill danger">Failed</span>
+                {{else if eq $work.State "inactive"}}<span class="status-pill">Stopped</span>
+                {{else}}<span class="status-pill warn">{{$work.State}}</span>{{end}}
+            </p>
+            <p>Requested state: <strong>{{if $work.Desired}}{{$work.Desired}}{{else}}Locally managed{{end}}</strong></p>
+            <p>Runtime: {{if $work.Runtime}}{{$work.Runtime}}{{else}}Custom{{end}}</p>
+            <p>Retention: {{if eq $work.Retention "zdr"}}ZDR configured · {{if eq $work.ZDRControls "verified"}}host controls checked{{else}}host controls unverified{{end}}{{else if eq $work.Retention "standard"}}Standard{{else}}Unknown{{end}}</p>
+            <p class="muted">Boot configuration: {{if $work.BootState}}{{$work.BootState}}{{else}}unknown{{end}}</p>
+            {{if $work.MemoryMiB}}
+            <p>Resource limits: {{$work.MemoryMiB}} MiB RAM · {{$work.TasksMax}} tasks{{if $work.CPUPercent}} · {{$work.CPUPercent}}% CPU{{end}}</p>
+            {{end}}
+            <p class="muted">GPU: {{if $work.GPU}}<code>{{$work.GPU}}</code>{{else}}CPU only{{end}}</p>
+            {{if $work.GPUStats.Available}}
+            <p>Physical GPU: {{$work.GPUStats.Utilization}}% utilisation · {{$work.GPUStats.UsedMiB}} / {{$work.GPUStats.TotalMiB}} MiB VRAM</p>
+            <p class="muted">Shared device measurement, not per-agent usage or a quota.</p>
+            {{else if $work.GPU}}
+            <p class="muted">GPU telemetry unavailable.</p>
+            {{end}}
+            <form method="post" action="/agents" class="actions">
+                {{template "csrf" $.Layout}}
+                <input type="hidden" name="host" value="{{$id}}">
+                <input type="hidden" name="name" value="{{$name}}">
+                <input type="hidden" name="generation" value="{{$work.Generation}}">
+                <button name="action" value="running" {{if eq $work.State "unknown"}}disabled{{end}}>Start</button>
+                <button name="action" value="stopped" class="quiet" {{if eq $work.State "unknown"}}disabled{{end}}>Stop</button>
+            </form>
+            {{if eq $work.State "failed"}}
+            <p class="muted">Inspect service status on the execution host; ZDR application logs are disabled. Host checks do not certify inference or client-side retention. Failed services are not repeatedly restarted by the poller.</p>
+            {{end}}
+        </article>
+        {{else}}
+        <p>No shared workloads reported. Approve a deployed workload on this host.</p>
+        {{end}}
+    </div>
+    {{end}}
+</section>
+{{else}}
+<section class="panel">
+    <h2>Your first execution host</h2>
+    <p>No hosts registered yet. Register the machine above to get started.</p>
+</section>
+{{end}}
+{{template "foot" .Layout}}

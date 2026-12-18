@@ -1,0 +1,16 @@
+# Generated binaries and local controller state
+/bin/
+/data/
+/data-relational/
+/data-postgres/
+*.sqlite3
+*.sqlite3-*
+*.sqlite3.lock
+*.sqlite3.initialized
+*.relational-installation
+.env
+.env.local
+__pycache__/
+*.pyc
+
+*.identity-key

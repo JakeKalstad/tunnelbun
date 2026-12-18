@@ -1,0 +1,61 @@
+{{template "head" .Layout}}
+<div class="heading">
+    <div>
+        <p class="eyebrow">Network protection</p>
+        <h1>DNS &amp; ad blocking</h1>
+        <p class="muted">Actual resolver activity, rolling five-minute snapshots.</p>
+    </div>
+    <div class="actions"><a class="button quiet" href="/capabilities?capability=dns">Capabilities</a><a
+            class="button quiet" href="/dns">Refresh</a><a href="/docs/dns">DNS guide</a></div>
+</div>
+<aside><strong>Managed advertising and tracking list:</strong> {{.SourceName}}. Updated on the gateway daily, with
+    last-good cache retention and hourly retry after failure. <a href="https://github.com/StevenBlack/hosts">Source and
+        licensing</a>. DNS filtering applies only to clients using this resolver.</aside>
+{{if .ZDR}}<aside>Zero data retention is enabled: DNS query history and activity counts are not collected. Filtering still works after the gateway applies its new configuration. <a href="/privacy">Privacy settings</a>.</aside>{{end}}
+{{range .Networks}}<article>
+    <div class="heading">
+        <div>
+            <h2>{{.Network.Label}}</h2>
+            <p>{{.Health.Title}} · {{if .Gateway.DNS}}Filtering configured{{else}}Not enabled{{end}}</p>
+        </div>
+        <div class="actions"><a class="button quiet" href="/networks/{{.Network.ID}}">Edit rules</a><a
+                href="/networks/{{.Network.ID}}/setup">Gateway setup</a></div>
+    </div>
+    {{if .Gateway.DNS}}{{if not $.ZDR}}{{if .Report.Observed.IsZero}}<aside>No recent report. Follow the DNS setup and verification below. No report does not mean zero queries.</aside>{{else}}<p class="muted">Last received:
+        {{.Report.Observed}} · {{.SourceStatus}} {{if not .Report.SourceUpdated.IsZero}} · list updated
+        {{.Report.SourceUpdated}}{{end}}</p>{{if .Report.Error}}<aside class="error">{{.Report.Error}}</aside>
+    {{end}}{{if not .Report.Logging}}<aside>Query logging disabled. Activity counters are unavailable.</aside>
+    {{end}}{{if .Report.Truncated}}<aside>Journal sample reached its limit. Counts may be incomplete.</aside>{{end}}<div
+        class="stats">
+        <div class="stat"><span>Observed queries</span><strong>{{.Report.Queries}}</strong></div>
+        <div class="stat"><span>Local blocks</span><strong>{{.Report.Blocked}}</strong></div>
+        <div class="stat"><span>Blocked share</span><strong>{{.BlockRate}}%</strong></div>
+        <div class="stat"><span>Active block rules</span><strong>{{.Report.Rules}}</strong></div>
+    </div>
+    <p>Forwarded: {{.Report.Forwarded}} · Cached: {{.Report.Cached}} · Other / unresolved: {{.Report.Other}}. Local
+        health probes excluded.</p>{{if .Report.Rows}}<div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Recent domain</th>
+                    <th>Type</th>
+                    <th>Result</th>
+                </tr>
+            </thead>
+            <tbody>{{range .Report.Rows}}<tr>
+                    <td>{{.Domain}}</td>
+                    <td>{{.Type}}</td>
+                    <td>{{.Result}}</td>
+                </tr>{{end}}</tbody>
+        </table>
+    </div>{{else}}<p>Domain names are not sent by default. To enable the latest 50 names in this admin-only page, set
+        <code>TUNNELBUN_DNS_REPORT_NAMES=true</code> in the gateway's <code>/etc/tunnelbun/dns.env</code>, then run
+        <code>sudo systemctl start tunnelbun-dns-refresh.service</code>.</p>{{end}}{{end}}
+    {{end}}{{template "dns-guide" .DNSGuide}}{{else}}<p>DNS filtering is optional. <a class="button quiet"
+            href="/capabilities?network={{.Network.ID}}&amp;capability=dns&amp;step=configure">Configure DNS</a>
+        Existing static clients need an updated configuration after enabling it.</p>{{end}}
+</article>{{else}}<p>No networks match. <a href="/networks">Create a network</a>.</p>{{end}}
+{{if not .ZDR}}<p class="muted">Gateway journal contains query names and client addresses when local logging is enabled. Disable with
+    TUNNELBUN_DNS_LOG_QUERIES=false in /etc/tunnelbun/dns.env; controller snapshots expire after five minutes and are not
+    written to disk. Journal retention is managed by the operating system.</p>{{end}}
+{{template "foot" .}}

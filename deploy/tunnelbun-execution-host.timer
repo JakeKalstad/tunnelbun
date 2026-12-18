@@ -1,0 +1,10 @@
+[Unit]
+Description=Poll Tunnelbun for approved workload desired state
+
+[Timer]
+OnBootSec=15s
+OnUnitInactiveSec=15s
+Unit=tunnelbun-execution-host.service
+
+[Install]
+WantedBy=timers.target

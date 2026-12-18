@@ -1,0 +1,56 @@
+{{define "dns-guide"}}
+{{if not .Assigned}}
+<p>Assign an enrolled Linux gateway first.</p>
+<a class="button" href="/networks/{{.NetworkID}}/setup?step=host">Set up gateway</a>
+{{else if not .Enabled}}
+<p>Enable DNS filtering in Routing &amp; DNS and save the gateway settings before starting the resolver.</p>
+<a class="button" href="/networks/{{.NetworkID}}/setup?step=routing">Enable DNS protection</a>
+{{else}}
+<section class="panel" aria-label="DNS setup and repair">
+    <div class="heading">
+        <div>
+            <h3>{{if .Verified}}DNS resolver responding{{else}}Set up or repair DNS{{end}}</h3>
+            <p class="muted">Gateway: {{.GatewayName}} · <code>{{.IPv4}}</code>{{if .IPv6}} · <code>{{.IPv6}}</code>{{end}}</p>
+        </div>
+        {{if .Verified}}<span class="status-pill good">Probes passed</span>{{else}}<span class="status-pill warn">Not verified</span>{{end}}
+    </div>
+    {{if .Verified}}<details><summary>Reapply resolver configuration</summary>{{end}}
+    <h3>1. Apply DNS on the gateway</h3>
+    <p>DNS is enabled in Tunnelbun, but the Linux gateway must run its private dnsmasq resolver.
+        Paste the following block into a terminal on <strong>{{.GatewayName}}</strong>, not a different controller or client.
+        No project checkout is needed. This checks the enrolled gateway, installs only missing DNS tools,
+        generates the resolver configuration and enables the resolver and its refresh timer without restarting WireGuard.</p>
+    <label>DNS setup commands
+        <textarea class="command" readonly rows="12" spellcheck="false">{{.Apply}}</textarea>
+    </label>
+    <p class="muted">Missing service files or outdated agent? <a href="/networks/{{.NetworkID}}/setup?step=host">Upgrade the existing agent</a>
+        and run this block again. On a gateway with the current source checkout, <code>make dns-repair</code> is an alternative
+        when the packages and service files are installed.</p>
+    {{if .Verified}}</details>{{end}}
+    <h3>2. Verify DNS on the gateway</h3>
+    <p>These commands test the actual overlay listeners. Expect <code>127.0.0.1</code> for the local health A record,
+        a normal answer for example.org and NXDOMAIN for the built-in block test.</p>
+    <pre>{{.Verify}}</pre>
+    <details{{if not .Verified}} open{{end}}>
+        <summary>If DNS still does not respond</summary>
+        <p>Check the refresh and resolver journals, and look for another process binding the overlay interfaces on port 53.
+            A systemd-resolved listener on 127.0.0.53 alone is not a conflict. Do not disable your system resolver or open
+            port 53 on the public network. If a separate host firewall is blocking traffic, allow DNS only from authorised
+            WireGuard clients to the overlay resolver. If both direct health queries succeed but the dashboard fails, upgrade
+            the gateway agent and wait for a new health report.</p>
+        <pre>{{.Diagnostics}}</pre>
+    </details>
+    <h3>3. Verify a connected client</h3>
+    <p>Wait for the next agent health report (normally within 15 seconds), then refresh readiness.
+        Once the resolver responds, repeat the DNS queries on a connected laptop. Re-export or update existing static
+        WireGuard configurations so their DNS field uses the gateway's overlay addresses. Managed clients refresh their policy.
+        On Android, check Private DNS and browser secure DNS if filtering is bypassed. For a gateway using systemd-resolved,
+        local filtering is optional: <code>sudo tunnelbunctl dns-local -persist</code>; undo with <code>sudo tunnelbunctl dns-local -off</code>.
+        Resolver health is not proof that clients use filtered DNS.</p>
+    <div class="actions">
+        <a class="button" href="/networks/{{.NetworkID}}/setup?step=verify">Refresh readiness</a>
+        <a class="button quiet" href="/dns?network={{.NetworkID}}">DNS activity</a>
+    </div>
+</section>
+{{end}}
+{{end}}
