@@ -15,12 +15,7 @@ type relayView struct {
 
 func (s *Server) relayPage(w http.ResponseWriter, r *http.Request) {
 	l := s.layout(r, "RTC relay", "relay")
-	if l.User == "" {
-		http.Redirect(w, r, "/login", 303)
-		return
-	}
-	if !l.Admin {
-		fail(w, 403)
+	if _, ok := s.requireAdmin(w, r); !ok {
 		return
 	}
 	v := relayView{Layout: l, Endpoint: s.turnEndpoint()}

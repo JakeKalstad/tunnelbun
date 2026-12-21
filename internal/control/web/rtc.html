@@ -1,13 +1,163 @@
 {{template "head" .Layout}}
 <div class="heading">
     <div>
-        <p class="eyebrow">Private communications</p>
-        <h1>{{if .RoomID}}Peer room{{else}}Messages &amp; calls{{end}}</h1>
-        <p class="muted">Encrypted browser-to-browser connections with optional self-hosted relay fallback.</p>
+        <h1>{{if .RoomID}}{{if eq .Mode "voice"}}Voice call{{else if eq .Mode "video"}}Video call{{else}}Private chat{{end}}{{else}}Messages &amp; calls{{end}}</h1>
+        <p class="muted">{{if .RoomID}}{{if .PeerName}}With {{.PeerName}}{{else}}Private room invitation{{end}}{{else}}Contact someone on your private network or open your inbox.{{end}}</p>
     </div><a class="button quiet" href="/docs/rtc">Connection guide</a>
 </div>
-{{if not .RoomID}}<article class="narrow start-panel">
-    <h2>Start a private room</h2>
+{{if not .RoomID}}
+<article>
+    <h2>{{if .Device}}Your sending device{{else}}Choose your device{{end}}</h2>
+    {{if .MyDevices}}
+    <form method="get" action="/rtc">
+        {{if .Contact.ID}}<input type="hidden" name="contact" value="{{.Contact.ID}}">{{end}}
+        {{if .Person}}<input type="hidden" name="person" value="{{.Person}}">{{end}}
+        <label>This browser is on
+            <select name="device" required>
+                <option value="">Choose an enrolled device</option>
+                {{range .MyDevices}}<option value="{{.ID}}" {{if eq .ID $.Device}}selected{{end}}>{{.Name}} ({{.Network}})</option>{{end}}
+            </select>
+        </label>
+        <button class="quiet">{{if .Device}}Switch device{{else}}Continue{{end}}</button>
+    </form>
+    {{else}}<p><a href="/connect{{if .Contact.ID}}?network={{.Contact.Network}}{{end}}">Connect a device</a> {{if .Contact.ID}}on the recipient’s network to contact it.{{else}}to receive direct messages and calls.{{end}}</p>{{end}}
+    <p class="muted">Only you can open your enrolled devices’ inboxes. Choose the device you want to receive calls and messages on. The selection identifies enrollment ownership, not physical hardware.</p>
+</article>
+{{if .Device}}
+<section id="rtc-directory" data-device="{{.Device}}" data-csrf="{{.CSRF}}">
+    <div class="rtc-live-status">
+        <p id="rtc-updates" role="status" aria-live="polite"></p>
+        <div id="rtc-incoming" aria-live="polite">
+        {{range .Invitations}}
+        <div class="rtc-incoming"><p><strong>{{.Sender}}</strong> · {{if eq .Mode "voice"}}Incoming voice call{{else if eq .Mode "video"}}Incoming video call{{else}}Live chat invitation{{end}}</p><a class="button" href="/rtc/{{.ID}}">{{if eq .Mode "chat"}}Open chat{{else}}View invitation{{end}}</a><form method="post" action="/rtc-devices/decline">{{template "csrf" $}}<input type="hidden" name="device" value="{{$.Device}}"><input type="hidden" name="room_id" value="{{.ID}}"><button class="quiet">Decline</button></form></div>
+        {{end}}
+        </div>
+    </div>
+    <article class="rtc-compose" id="contact">
+        <h2>{{if .Contact.ID}}Contact {{.Contact.Name}}{{else}}New message or call{{end}}</h2>
+        {{if .Contact.ID}}<p>{{.Contact.Owner}} · {{.Contact.Network}} · <a href="/rtc?device={{.Device}}">Choose another recipient</a></p>{{else}}<p class="muted">Enter the exact username on this network. Add a device name to reach a specific device; otherwise one eligible device is selected, preferring a recently available browser.</p>{{end}}
+        <form method="post" action="/rtc">
+            {{template "csrf" .}}
+            <input type="hidden" name="device" value="{{.Device}}">
+            <input type="hidden" name="network" value="{{.Selected}}">
+            {{if .Contact.ID}}<input type="hidden" name="target" value="{{.Contact.ID}}">{{else}}
+            <div class="rtc-address">
+                <label>Username<input name="recipient" autocomplete="off" spellcheck="false" maxlength="128" required value="{{.Person}}" placeholder="e.g. alice"></label>
+                <label>Device name (optional)<input name="recipient_device" autocomplete="off" spellcheck="false" maxlength="128" placeholder="e.g. phone"></label>
+            </div>
+            {{end}}
+            {{if .InboxEnabled}}
+            <label>Message<textarea name="message" maxlength="2000" rows="3" placeholder="Write a message…"></textarea></label>
+            <button formaction="/rtc-devices/send">Send message</button>
+            <p class="muted">Inbox messages can be read later. Calls and live chat open a separate live room.</p>
+            {{end}}
+            <div class="actions rtc-call-actions">
+                <button name="mode" value="voice">Voice call</button>
+                <button name="mode" value="video">Video call</button>
+                <button class="quiet" name="mode" value="chat">Live chat</button>
+            </div>
+        </form>
+    </article>
+    <article>
+        <h2>Inbox &amp; invitations</h2>
+        <div class="actions">
+            <a class="button quiet" href="/rtc?device={{.Device}}">Refresh inbox</a>
+            <form method="post" action="/rtc-devices/check-in">
+                {{template "csrf" .}}
+                <input type="hidden" name="device" value="{{.Device}}">
+                <button class="quiet">Check in for calls</button>
+            </form>
+        </div>
+        {{if .InboxEnabled}}
+        {{range .Messages}}
+        <div>
+            <p><strong>{{.Sender}}</strong> · {{.SenderDevice}} · {{.Created.Format "Jan 2, 15:04 UTC"}}</p>
+            <p>{{.Text}}</p>
+            <details>
+                <summary>Reply or call {{.Sender}}</summary>
+                <form method="post" action="/rtc">
+                    {{template "csrf" $}}
+                    <input type="hidden" name="device" value="{{$.Device}}">
+                    <input type="hidden" name="network" value="{{$.Selected}}">
+                    <input type="hidden" name="recipient" value="{{.Sender}}">
+                    <input type="hidden" name="recipient_device" value="{{.SenderDevice}}">
+                    <label>Reply<textarea name="message" maxlength="2000" rows="2"></textarea></label>
+                    <div class="actions">
+                        <button formaction="/rtc-devices/send">Send reply</button>
+                        <button name="mode" value="voice">Voice call</button>
+                        <button name="mode" value="video">Video call</button>
+                        <button class="quiet" name="mode" value="chat">Live chat</button>
+                    </div>
+                </form>
+            </details>
+            <form method="post" action="/rtc-devices/delete">
+                {{template "csrf" $}}
+                <input type="hidden" name="device" value="{{$.Device}}">
+                <input type="hidden" name="message_id" value="{{.ID}}">
+                <button class="quiet">Mark read &amp; remove</button>
+            </form>
+        </div>
+        {{else}}<p>No unread messages.</p>{{end}}
+        <p class="muted">Offline messages are stored by the controller for up to seven days, encrypted at rest but not end-to-end encrypted. They remain unread until removed.</p>
+        {{else}}<p>Stored inbox messages are unavailable in zero-retention mode or when inbox storage is not configured. Live RTC invitations remain available.</p>{{end}}
+    </article>
+    {{if .Admin}}
+    <article class="rtc-admin-directory">
+        <h2>Device directory <span class="muted">(administrators only)</span></h2>
+        <p class="muted">Devices on {{.Selected}}. Recent browser check-in is not proof of connectivity.</p>
+        <div class="rtc-contact-list">
+        {{range .Directory}}
+            <div class="rtc-contact">
+                <div class="rtc-contact-heading">
+                    <div><h3>{{.Name}}</h3><p class="muted">{{.Owner}}</p></div>
+                    <span class="status-pill">{{if .Ready}}Recently available for RTC{{else}}Not checked in{{end}}</span>
+                </div>
+                <form method="post" action="/rtc">
+                    {{template "csrf" $}}
+                    <input type="hidden" name="device" value="{{$.Device}}">
+                    <input type="hidden" name="network" value="{{.Network}}">
+                    <input type="hidden" name="target" value="{{.ID}}">
+                    <div class="actions">
+                        <button name="mode" value="voice">Voice call</button>
+                        <button name="mode" value="video">Video call</button>
+                        <button class="quiet" name="mode" value="chat">Live chat</button>
+                    </div>
+                </form>
+                {{if $.InboxEnabled}}
+                <details>
+                    <summary>Send message</summary>
+                    <form method="post" action="/rtc-devices/send">
+                        {{template "csrf" $}}
+                        <input type="hidden" name="device" value="{{$.Device}}">
+                        <input type="hidden" name="target" value="{{.ID}}">
+                        <label>Message to {{.Name}}<textarea name="message" maxlength="2000" rows="2" required></textarea></label>
+                        <button>Send message</button>
+                    </form>
+                </details>
+                {{end}}
+            </div>
+        {{else}}<p>No other enrolled devices on this network.</p>{{end}}
+        </div>
+    </article>
+    {{end}}
+</section>
+<script src="/rtc-directory.js" defer></script>
+{{if .PushEnabled}}
+<details class="rtc-notifications" id="rtc-push" data-device="{{.Device}}" data-csrf="{{.CSRF}}" data-key="{{.PushKey}}">
+    <summary>Background notifications</summary>
+    <p>Receive a generic alert when this device receives a message or call invitation, even when the tab is closed. Your browser's push provider sees delivery metadata, but not your messages.</p>
+    <div class="actions">
+        <button id="push-enable" type="button" disabled>Enable notifications on this browser</button>
+        <button id="push-disable" type="button" class="quiet" disabled>Disable notifications</button>
+    </div>
+    <p id="push-status" role="status">Checking browser support…</p>
+</details>
+<script src="/rtc-push.js" defer></script>
+{{end}}
+
+{{end}}
+<article class="narrow start-panel">
+    <h2>Share a private room link</h2>
     <p>Invite one other signed-in member of the same network. Both devices should have a working Tunnelbun connection.
     </p>
     <form method="post" action="/rtc">{{template "csrf" .}}<label>Network<select name="network" required>{{range
@@ -16,8 +166,7 @@
 </article>
 <article>
     <h2>How it works</h2>
-    <p>Chat, voice and video travel through WebRTC. Tunnelbun exchanges connection descriptions only. No messages or
-        recordings are stored. A room is limited to two browser sessions and expires after four hours or 15 minutes of
+    <p>Chat, voice and video travel through WebRTC. Tunnelbun exchanges connection descriptions for live rooms. Live chat and recordings are not stored; inbox messages are a separate, controller-stored feature. A room is limited to two browser sessions and expires after four hours or 15 minutes of
         inactivity while waiting for a peer, or two minutes once both have joined.</p>
     <p>{{if .TURNEndpoint}}Self-hosted STUN/TURN: <code>{{.TURNEndpoint}}</code>. Configured, not
         allocation-tested.{{else}}STUN/TURN is not configured; direct connectivity only. An administrator can run
@@ -26,23 +175,23 @@
 </article>
 {{else}}<section id="rtc" data-room="{{.RoomID}}" data-csrf="{{.CSRF}}">
     <article>
-        <h2>Invite your peer</h2>
-        <p>Network: <strong>{{.Network}}</strong>. Share only with the intended participant. They must sign in with an
+        <h2>{{if .PeerName}}Connect with {{.PeerName}}{{else}}Invite your peer{{end}}</h2>
+        {{if .PeerName}}<p>The invitation is addressed to the intended account. The other participant can open it from their inbox.</p>{{else}}<p>Network: <strong>{{.Network}}</strong>. Share only with the intended participant. They must sign in with an
             authorised account (access group: <code>tunnelbun-{{.Network}}</code>, or administrator). The room link does
-            not grant network access.</p><label>Room link<input readonly value="{{.Invite}}"></label>
-        <p class="muted">Both participants select their media preferences before joining. Camera and microphone are off
-            by default. You can join with text only. If media permission is denied, check browser and operating-system
+            not grant network access.</p><label>Room link<input readonly value="{{.Invite}}"></label>{{end}}
+        <p class="muted">Both participants select their media preferences before joining. No microphone or camera is activated until you explicitly join. Uncheck either option to join with less media. If media permission is denied, check browser and operating-system
             permissions or retry without media. Trust the Tunnelbun CA rather than bypassing a certificate warning.</p>
         {{if .TURNEndpoint}}<p class="muted">STUN/TURN endpoint: <code>{{.TURNEndpoint}}</code>. Both devices must reach
             it.</p><label class="check"><input id="rtc-relay" type="checkbox"> Relay only (test TURN; select on both
             devices before joining)</label>{{end}}<div class="actions"><label class="check"><input id="rtc-audio"
-                    type="checkbox"> Microphone</label><label class="check"><input id="rtc-video" type="checkbox">
-                Camera</label><button id="rtc-join" type="button">Join room</button><button id="rtc-leave" type="button"
+                    type="checkbox" {{if or (eq .Mode "voice") (eq .Mode "video")}}checked{{end}}> Microphone</label><label class="check"><input id="rtc-video" type="checkbox" {{if eq .Mode "video"}}checked{{end}}>
+                Camera</label><button id="rtc-join" type="button">{{if eq .Mode "voice"}}Join voice call{{else if eq .Mode "video"}}Join video call{{else}}Join room{{end}}</button><button id="rtc-leave" type="button"
                 class="quiet" disabled>Leave</button></div>
         <p id="rtc-status" role="status" aria-live="polite">Not connected</p>
         <p id="rtc-path" class="muted"></p><noscript>
             <p>Calls and live peer messages require JavaScript. Other Tunnelbun pages do not.</p>
         </noscript>
+        <p><a href="/rtc">Back to messages &amp; calls</a></p>
     </article>
     <div class="rtc-media">
         <article>

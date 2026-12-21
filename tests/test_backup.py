@@ -137,10 +137,8 @@ class TestBackup(unittest.TestCase):
                     kw['stdout'].write(b'PGDMPfixture')
                 return subprocess.CompletedProcess(args, 0, stdout=b'0' if b'pg_class' in kw.get('input', b'') else b't')
             with mock.patch.object(m, 'pg_environment', side_effect=lambda _: contextlib.nullcontext({})), mock.patch.object(m, 'pg_run', side_effect=run):
-                with self.assertRaisesRegex(ValueError, 'offline'):
-                    m.pack(io.BytesIO(), p/'state', p/'config', online=True)
                 b = io.BytesIO()
-                m.pack(b, p/'state', p/'config')
+                m.pack(b, p/'state', p/'config', online=True)
                 b.seek(0)
                 stage = p/'stage'
                 stage.mkdir()
@@ -178,6 +176,20 @@ class TestBackup(unittest.TestCase):
             with mock.patch.object(m, 'sqlite_snapshot', side_effect=snapshot):
                 with self.assertRaisesRegex(ValueError, 'metadata changed'):
                     m.pack(io.BytesIO(),p/'state',p/'config',online=True)
+
+    def test_failed_snapshot_is_never_published(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d)
+            self.fixture(p)
+            target = p/'backup.gpg'
+            process = mock.Mock()
+            process.stdin = io.BytesIO()
+            process.wait.return_value = 1
+            with mock.patch.object(m, 'cipher', return_value=contextlib.nullcontext(process)):
+                with self.assertRaisesRegex(ValueError, 'Encryption failed'):
+                    m.backup(target, 'test-only-long-passphrase', p/'state', p/'config')
+            self.assertFalse(target.exists())
+            self.assertEqual(list(p.glob('.tunnelbun-backup-*')), [])
 
     @unittest.skipUnless(shutil.which('gpg'), 'gpg unavailable')
     def test_encryption_integrity_and_no_overwrite(self):

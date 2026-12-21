@@ -11,6 +11,7 @@ Tunnelbun is a self-hosted WireGuard controller for connecting devices, private 
 - [Access your home network from your phone or laptop](#connect-your-home-network)
 - [Block advertising and tracking domains](#enable-dns-filtering)
 - [Create a private Kubernetes cluster](#create-a-kubernetes-cluster)
+- [Deploy applications to Kubernetes](#deploy-applications-to-kubernetes)
 - [Chat or make video calls between devices](#private-chat-voice-and-video)
 - [Run Hermes or another isolated AI agent](#run-an-isolated-ai-agent)
 - [Run Pipkin with a local vLLM model](#run-pipkin-and-vllm)
@@ -90,44 +91,79 @@ sudo tunnelbunctl dns-local -off
 
 Tunnelbun uses maintained domain lists and network-specific allow/block rules. Metrics are rolling five-minute snapshots. Raw DNS query logs remain in the gateway journal by default; set `TUNNELBUN_DNS_LOG_QUERIES=false` using the documented DNS environment configuration if needed. See `deploy/tunnelbun.dns.env.example`.
 
+If the resolver is stopped or a DNS refresh failed, run `make dns-repair`
+from the current checkout on the gateway. Tunnelbun tests new configurations
+before installing them; if optional DNS-SD advertisements are rejected, it
+retries without those advertisements while keeping DNS filtering and hostname
+records. See `sudo journalctl -u tunnelbun-dns-refresh -n 30 --no-pager` for
+the recovery status. A rejected core DNS policy is never installed.
+
 DNS filtering cannot reliably block YouTube video ads, first-party ads or applications using their own encrypted DNS. It does not automatically configure every device on your LAN.
+
+### Resolve LAN names on mobile data
+
+WireGuard transports unicast IP traffic, not the native mDNS broadcast domain. Enable **DNS** and **LAN discovery** on the gateway. Upgrade the gateway, then run:
+
+```sh
+sudo systemctl start tunnelbun-dns-refresh.service
+sudo tunnelbunctl doctor
+sudo tunnelbunctl discover
+```
+
+A phone's static WireGuard profile must contain the gateway's overlay DNS address in **DNS servers**, and its overlay and LAN subnets in **Allowed IPs**. Edit an existing profile rather than creating extra enrolled devices. The WireGuard **Endpoint** must also be reachable from LTE; a private LAN endpoint normally is not.
+
+Recent, validated mDNS service hosts are mirrored into unicast DNS as both `device.local` and `device.home.arpa` (the latter avoids multicast-only handling of .local). DNS-SD PTR/SRV/TXT records under home.arpa now support wide-area service browsing. An optional overlay mDNS responder supports native QU or legacy queries from compatible clients; unknown hosts and stock mobile Cast menus are not bridged. See [mobile notifications and remote discovery](docs/mobile-discovery-push.md). The controller's canonical .local hostname is preserved, with its separate verified local record; do not substitute an alias for the HTTPS/OIDC origin. If a mobile resolver refuses unicast .local entirely, a planned migration to a stable ordinary DNS origin is required for the controller itself. See the in-app **Local HTTPS** guide for tests.
 
 ## Create a Kubernetes cluster
 
-Create a k3d development cluster on an enrolled Linux machine and access its Kubernetes API privately from other authorised mesh devices.
+Create a single-host k3d development cluster, with or without a Tunnelbun VPN.
 
-1. Connect the Linux host to a Tunnelbun network using the gateway/device setup above.
-2. Install Docker Engine 28+, k3d v5, compatible kubectl and Python 3 using their upstream instructions.
-3. On the selected host, report its capabilities:
+1. Install Docker Engine 28+, k3d v5, compatible kubectl and Python 3 on your Linux machine.
+2. Open **Kubernetes → Create local cluster** for a loopback-only API. For private API access from other enrolled devices, select an enrolled host instead (run `sudo tunnelbunctl cluster-report` on that host first).
+3. Choose a name. The default one-server cluster needs no separate worker. Review advanced network ranges and API port only if you need to change them.
+4. Run the generated script as your ordinary Docker-enabled user. It checks prerequisites and network overlaps, creates the cluster, verifies nodes and prints the exact local kubeconfig and connector commands.
+5. Click **Connect to Applications**, register the connector, and export the printed kubeconfig and run the connection-specific command from your Tunnelbun checkout. Keep the connector running.
 
-   ```sh
-   sudo tunnelbunctl cluster-report
-   ```
+The local option does not install a VPN agent or API proxy. Mesh API access is optional and uses a separate least-privilege kubeconfig. The controller never receives the Docker socket or cluster-admin kubeconfig. This creates a single-host development cluster, not cross-host Kubernetes or HA.
 
-4. Open **Kubernetes** (`/clusters`), select the host, and configure the cluster name, server/worker counts and API port. Review the proposed pod, service and Docker CIDRs for overlaps.
-5. Download the generated creation script and run it on that host as your trusted Docker-enabled user:
+## Deploy applications to Kubernetes
 
-   ```sh
-   bash "$HOME/Downloads/tunnelbun-k3d.sh"
-   kubectl get nodes
-   ```
+Use the **Applications** dashboard to deploy databases, message brokers and custom containers into an existing Kubernetes cluster (including kind, Minikube or k3d).
 
-   Adjust the download path if necessary. The script requests sudo for the private API proxy.
-6. From a second enrolled device, use a separately provisioned least-privilege kubeconfig pointing to `https://<overlay-ip>:<port>` with the actual cluster CA. Verify access from the mesh and confirm it fails from a non-mesh device.
+1. Open **Kubernetes → Applications → Connect a cluster** and register a connector.
+2. On the Kubernetes management computer, run the connection-specific launch command from the registration page as your normal user. Paste the registration token once at the hidden terminal prompt and open the printed one-time authorisation link; it opens your selected registration directly.
+3. Choose a detected cluster from the dropdown. Verify the controller public CA and approve creating a dedicated namespace and persistent connector service. No more terminal prompts are required for this connection. Use **Check connection and continue** to follow progress. The advanced terminal-only command is available for remote management hosts. For an existing connection, **Local connection settings** opens the assistant for checks, renewal, GPU reporting and stopping the service. Lock the assistant or close its terminal when finished. Browser authorisation expires after four hours.
+4. Refresh Applications. Choose PostgreSQL, Redis, RabbitMQ, MariaDB, NATS, NGINX, Memcached or Custom container. Accept the recommended settings and automatically generate database credentials, or select an existing Secret. Search public Docker Hub repositories and choose a version if you want a different image.
+   Existing connectors can enable create-only Secret permissions from **Local connection settings → Open local assistant → Enable generated application credentials**.
+5. Monitor readiness and use the dashboard to scale, stop, restart, update or remove applications. Persistent volumes and Secrets are retained on removal.
 
-The API is published locally and proxied over the selected WireGuard interface. The controller never receives the Docker socket or cluster-admin kubeconfig. Optional inventory and new-cluster OIDC configuration are available in the dashboard.
+Services are private ClusterIP endpoints. To publish one to specific enrolled devices, stop the connector on its enrolled Linux management host and run:
 
-This creates a single-host k3d cluster, not a multi-host Kubernetes cluster. Cross-host pod routing, automatic workload ingress, existing-cluster OIDC migration and host-level HA are not provided.
+```sh
+python3 deploy/cluster-apps.py --connector-id CONNECTOR_ID enable-mesh
+python3 deploy/cluster-apps.py --connector-id CONNECTOR_ID run
+```
+
+Replace `CONNECTOR_ID` with the ID shown in connection details. Select the host's WireGuard device and confirm the namespace. In **Applications → Publish to private mesh devices**, choose a port and the authorised devices. Connect using the displayed mesh IP or, with gateway DNS enabled, a name such as `postgres.tb-apps.apps.home.arpa:15432`. Private publications expire if the controller stops confirming them and are removed on controller restart. Manual local and SSH forwarding remain available. Generic applications are standard-retention; controller strict ZDR blocks their changes and managed mesh leases.
+
+See [the complete application guide](docs/cluster-applications.md) for Secret creation, token renewal, security boundaries and troubleshooting.
 
 ## Private chat, voice and video
 
 1. Connect both devices to a reachable Tunnelbun network and grant both users membership.
-2. Open **Messages & calls** (`/rtc`), select the network and create a room.
-3. Share the room link. The recipient signs in using a separate authenticated browser session.
-4. Both participants join. Enable the microphone or camera if desired; text chat works without either.
-5. Send a message, then test audio and video.
+2. Open **Messages & calls** (`/rtc`) on each device. Select your own enrolled device, enter a known username (and optionally a device name), then choose Voice call, Video call, Live chat or Send message. Only administrators can browse the device directory. Incoming invitations appear automatically on the open page.
+3. Choose another device on the same network. Select **Invite to private room** for live chat or calls, or **Send to inbox** for an offline text message.
+4. The recipient opens their device inbox, refreshes and opens the invitation. Both participants join, optionally enabling the microphone or camera. Alternatively, create and share a manual room link as before.
+5. For offline messages, the recipient reads them in the browser and selects **Mark read & remove**. Managed Linux devices can also poll and acknowledge messages:
 
-Room links do not grant network membership. Trusted HTTPS and browser media permissions are required. WebRTC carries messages and media; the controller keeps bounded signaling state in memory, not chat history or recordings. Browser routing may use the LAN rather than WireGuard.
+   ```sh
+   sudo tunnelbunctl inbox
+   sudo tunnelbunctl inbox -ack MESSAGE_ID
+   ```
+
+A recent check-in indicates a browser is open, not verified network reachability. Background Web Push is optional; it sends generic activity alerts without message text. See [mobile notifications and remote discovery](docs/mobile-discovery-push.md). Browser device selection is account-authorized, not hardware-attested. Room links do not grant network membership; targeted invitations additionally restrict the recipient account. Trusted HTTPS and browser media permissions are required.
+
+WebRTC carries live messages and media; the controller keeps bounded signaling state in memory, not live chat history or recordings. Offline inbox bodies are separately stored encrypted at rest in the controller database, expire after seven days (hourly cleanup), and are readable by the controller. ZDR disables inbox delivery and retrieval; live invitations remain transient. Browser routing may use the LAN rather than WireGuard.
 
 ### If a direct connection fails
 
@@ -167,20 +203,29 @@ For persistent managed CPU or NVIDIA workloads, use the managed execution host w
 
 ## Run Pipkin and vLLM
 
+**Kubernetes:** Open **Private AI** from the dashboard or select **Pipkin + vLLM** in Applications. Prepare or connect a GPU cluster directly from that flow, choose a model by name from Hugging Face or a suggested starting point, and review the deployment. Tunnelbun resolves the model commit and image digests, suggests resource limits, provisions a fresh private namespace and model PVC, and verifies NVIDIA CUDA and available GPU memory before downloading weights. The actual deployment is launched with your trusted local kubeconfig; track real progress, stop/retire sessions and resume standard deployments in the dashboard. No cluster-admin credential is sent to the controller.
+
+**New to GPU clusters?** Open **Kubernetes → GPU setup** and register a GPU connection, run the connection-specific `make provision-local-gpu` command from the registration page as your normal Linux user. Approve any required initial host preparation, enter the registration token once at the hidden prompt and open the printed one-time authorisation link. If GPU host preparation is already complete, use the alternate connection-specific `make provision-local` command shown there. Create the workspace, then connect it in the browser; GPU verification is included. The guided helper checks the driver and Docker, offers NVIDIA Container Toolkit installation on Ubuntu/Debian, creates a separate GPU-enabled Minikube development cluster, waits for GPU registration and guides connector registration and startup. Existing Kind, k3d and Minikube clusters are not replaced. Docker restarts and privileged installation require explicit local confirmation before the browser session starts. For an existing cluster, select it in GPU setup to inspect registration and optionally enable read-only aggregate GPU reporting. The deployment still requires its own CUDA, networking and retention preflight.
+
+
+Pipkin releases are discovered automatically from its public GitHub Container Registry, with the newest stable version selected by default. No GitHub token or container URL is needed. Advanced administrators can override the catalogue using `TUNNELBUN_AI_PIPKIN_IMAGES` and `TUNNELBUN_AI_VLLM_IMAGES`. In **Manage workspaces**, check a reported official Pipkin digest against releases and generate a reviewed local standard-mode update or rollback command. Strict sessions must be retired and recreated instead. Standard pod replacement may discard workspace files; export them first. See [the guided Kubernetes workflow](docs/v1-ai-quickstart.md#deploy-from-the-kubernetes-application-catalogue) for registry requirements, privacy and lifecycle controls.
+
+**Managed Linux VPN workload:**
+
 Use a local model server for code and agentic workflows without requiring a hosted inference API.
 
-1. Connect the intended Linux execution host to the private network. For cluster deployment, first prepare a GPU-enabled Kubernetes cluster.
-2. Open **AI quick start** in the dashboard.
-3. Select the private mesh or Kubernetes deployment workflow and a pinned Hugging Face model appropriate for the available hardware.
+1. Connect the intended Linux execution host to the private network. For cluster deployment, open **Kubernetes → GPU setup** to prepare a GPU-enabled cluster or check an existing one.
+2. Open **Private AI** in the dashboard, expand **Advanced deployment options**, and choose **Managed Linux VPN workload**.
+3. Select the private mesh and a pinned Hugging Face model appropriate for the available hardware.
 4. Review and run the generated deployment commands on the selected host. The controller does not execute these commands automatically.
 5. Use the generated Pipkin configuration to connect [Pipkin](https://github.com/JakeKalstad/pipkin) to the private vLLM endpoint. Alternatively, use the local model server directly from an authorised client or configure Hermes to use that endpoint.
 6. Verify inference from the authorised client and verify that unapproved clients cannot reach the model service.
 
-For strict retention workloads, install the separate native Pipkin ZDR release before running the wizard. Model downloads and hardware/runtime prerequisites must be satisfied. See [private AI quick start](docs/v1-ai-quickstart.md) and [automation](docs/automation.md) for the generated commands and runtime requirements.
+For strict native managed-host workloads, install the separate native Pipkin ZDR release before running the advanced wizard. Model downloads and hardware/runtime prerequisites must be satisfied. See [private AI quick start](docs/v1-ai-quickstart.md) and [automation](docs/automation.md) for the generated commands and runtime requirements.
 
 ## Zero data retention
 
-Open **Data retention** to configure controller ZDR intent and opt individual managed workloads into ephemeral application state. Use **AI quick start** for the strict Pipkin/vLLM workflow.
+Open **Data retention** to configure controller ZDR intent and opt individual managed workloads into ephemeral application state. Use **Private AI** for the strict Pipkin/vLLM workflow.
 
 The strict workflow checks Pipkin retention status and a zero-swap scope. Strict vLLM disables request/access logging and prefix caching and applies ingress-only firewall rules. The cluster ZDR workflow uses a temporary loopback-only GPU Job.
 
@@ -206,3 +251,22 @@ Upgrade preserves supported relational state and credentials; brief downtime is 
 V23 RC5 is a staging release candidate, not approved for production. Fresh relational SQLite schema 4 is the default; PostgreSQL is selectable. Legacy JSON, snapshot databases and unencrypted relational development state are unsupported. See [persistence](docs/dual-database.md), [production readiness](docs/production-readiness.md) and [RC5 operations](docs/operations-rc5.md). Live interoperability, recovery drills and independent security review remain release gates.
 
 For building, testing and contributing, see [DEVELOPMENT.md](DEVELOPMENT.md).
+
+### Keep a cluster connection running
+
+After connecting a cluster using the dashboard's connection-specific command, accept the persistent local service option. You can close the terminal and return to the dashboard to check readiness. The service runs as your management user, renews its scoped Kubernetes token, and starts when your user service manager runs. Keep the checkout in place. Unattended startup before login requires separately configured systemd lingering.
+
+### Enterprise hardening checkpoint
+
+See [Enterprise hardening checkpoint 01](docs/enterprise-hardening-01.md) for
+the kernel-enforced mesh lease, managed worker startup checks, online
+backup and restore, and account credential revocation/MFA recovery procedures.
+Complete the live acceptance gates before promoting this release.
+
+See [Enterprise hardening checkpoint 02](docs/enterprise-hardening-02.md)
+for signed release candidates, mandatory security scans, independent review,
+automation audit and host revocation, and the repeatable local scale harness.
+
+See [Enterprise hardening checkpoint 03](docs/enterprise-hardening-03.md)
+for the remote-access workspace, standard mesh connection hints, audited
+restricted service grants and built-in operational runbooks.

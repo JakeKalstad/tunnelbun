@@ -3,7 +3,7 @@ Description=Refresh Tunnelbun DNS rules periodically
 
 [Timer]
 OnBootSec=30s
-OnUnitActiveSec=2min
+OnUnitActiveSec=1min
 Unit=tunnelbun-dns-refresh.service
 
 [Install]

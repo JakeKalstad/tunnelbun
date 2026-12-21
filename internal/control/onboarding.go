@@ -82,7 +82,7 @@ func (s *Server) onboardingView(r *http.Request, u identity.User) onboardingView
 func (s *Server) onboarding(w http.ResponseWriter, r *http.Request) {
 	_, u, ok := s.idp.Auth(r)
 	if !ok {
-		http.Redirect(w, r, "/login?request=tunnelbun-onboarding", 303)
+		s.signIn(w, r)
 		return
 	}
 	v := s.onboardingView(r, u)
@@ -204,7 +204,7 @@ func (s *Server) acceptInvitation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.PostForm.Get("invitation_id") != invite.ID {
-		fail(w, 403)
+		s.browserProblem(w, r, "Invitation form no longer valid", "Reopen the current invitation and try again. No changes were saved.", "/join")
 		return
 	}
 	sess, u, logged := s.idp.Auth(r)
@@ -212,14 +212,18 @@ func (s *Server) acceptInvitation(w http.ResponseWriter, r *http.Request) {
 	username := r.PostForm.Get("username")
 	if logged {
 		if csrf == "" || subtle.ConstantTimeCompare([]byte(csrf), []byte(sess.CSRF)) != 1 {
-			fail(w, 403)
+			s.browserProblem(w, r, "Invitation form no longer valid", "Open a fresh invitation page and try again. No changes were saved.", "/join")
 			return
 		}
 		username = u.Username
 	} else {
 		c, e := r.Cookie("tunnelbun_join_csrf")
 		if e != nil || len(csrf) != 43 || subtle.ConstantTimeCompare([]byte(csrf), []byte(c.Value)) != 1 {
-			fail(w, 403)
+			if _, err := r.Cookie("tunnelbun_session"); err == nil {
+				s.signIn(w, r)
+			} else {
+				s.browserProblem(w, r, "Invitation form no longer valid", "Reopen the invitation and try again. No changes were saved.", "/join")
+			}
 			return
 		}
 		if r.PostForm.Get("password") != r.PostForm.Get("confirm_password") {

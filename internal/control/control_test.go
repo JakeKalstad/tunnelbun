@@ -79,7 +79,7 @@ func TestRoutes(t *testing.T) {
 		return out
 	}
 	form := url.Values{"id": {"office"}, "name": {"Office"}, "prefix": {"172.20.0.0/24"}, "csrf": {csrf}}
-	if w = postNetwork("create", form, nil); w.Code != 403 {
+	if w = postNetwork("create", form, nil); w.Code != 303 || !strings.HasPrefix(w.Header().Get("Location"), "/login?") {
 		t.Fatal(w.Code)
 	}
 	form.Set("csrf", "bad")

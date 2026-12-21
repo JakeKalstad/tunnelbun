@@ -4,6 +4,7 @@ import unittest
 import ipaddress
 import tempfile
 import os
+from unittest import mock
 p = pathlib.Path(__file__).resolve().parents[1]/'cmd/tunnelbunctl/agent_vpn.py'
 s = importlib.util.spec_from_file_location('agent_vpn', p)
 m = importlib.util.module_from_spec(s)
@@ -13,6 +14,20 @@ s.loader.exec_module(m)
 class TestManagedAgent(unittest.TestCase):
     routes = list(map(ipaddress.ip_network, ['10.203.2.0/24', 'fd79::/64']))
     dns = list(map(ipaddress.ip_address, ['10.203.2.1', 'fd79::1']))
+
+    def test_firewall_installed_before_link_up(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)/'bunagent-test'
+            calls = []
+            def record(*args, **kwargs):
+                calls.append(args)
+            with mock.patch.object(m, 'profile', return_value=([], self.routes, self.dns, 'test')), \
+                 mock.patch.object(m, 'private_directory'), mock.patch.object(m, 'run', side_effect=record), \
+                 mock.patch.object(m, 'install_policy', side_effect=lambda *a: calls.append(('firewall',))), \
+                 mock.patch.object(m, 'validate_topology'):
+                m.create_namespace('bunagent-test', root, b'', {})
+            self.assertLess(calls.index(('firewall',)), calls.index(('ip','-n','bunagent-test','link','set','wg0','up')))
+            self.assertIn('ExecStartPre=+/usr/local/bin/tunnelbunctl agent-vpn _verify-network test', m.managed_units('test')[3])
 
     def test_runtime_preflight(self):
         with tempfile.TemporaryDirectory() as d:

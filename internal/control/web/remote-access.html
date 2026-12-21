@@ -1,0 +1,116 @@
+{{template "head" .Layout}}
+<div class="heading">
+    <div>
+        <h1>Remote access</h1>
+        <p class="muted">Connect to enrolled machines over your private network using your own SSH or desktop client.</p>
+    </div>
+    <a class="button quiet" href="/docs/remote-access">Connection guide</a>
+</div>
+{{if .Networks}}
+<form method="get" action="/remote-access" class="toolbar">
+    <label>Network
+        <select name="network">{{range .Networks}}
+            <option value="{{.ID}}" {{if eq .ID $.Network.ID}}selected{{end}}>{{.Label}}</option>
+            {{end}}
+        </select>
+    </label>
+    <button class="quiet">View</button>
+</form>
+{{if .Restricted}}
+<article>
+    <h2>{{if .Applied}}Current policy reported by gateway{{else}}Waiting for gateway verification{{end}}</h2>
+    <p>{{if .Applied}}The gateway reports the current restrictions applied. This does not prove a remote service is listening or reachable.{{else}}Permissions are desired state only until a fresh matching gateway report arrives. Test connectivity before relying on them.{{end}}</p>
+    <p>Use the named source device with its WireGuard tunnel enabled. The destination service must be configured separately and authenticate you.</p>
+</article>
+{{if .Admin}}
+<article>
+    <h2>Allow a remote connection</h2>
+    {{if and .Sources .Devices}}
+    <form method="post" action="/remote-access">
+        {{template "csrf" .Layout}}
+        <input type="hidden" name="network" value="{{.Network.ID}}">
+        <input type="hidden" name="action" value="grant">
+        <div class="form-grid">
+            <label>Source device
+                <select name="source" required>
+                    <option value="">Select source</option>{{range .Sources}}
+                    <option value="{{.ID}}">{{.Name}} · {{.IP}}</option>{{end}}
+                </select>
+            </label>
+            <label>Destination device
+                <select name="destination" required>
+                    <option value="">Select destination</option>{{range .Devices}}
+                    <option value="{{.ID}}">{{.Name}} · {{.IP}}</option>{{end}}
+                </select>
+            </label>
+            <label>Service
+                <select name="port" required>{{range .Services}}
+                    <option value="{{.Port}}">{{.Name}} · TCP {{.Port}}</option>{{end}}
+                </select>
+            </label>
+        </div>
+        <p class="muted">This creates a persistent directional TCP permission, not an SSH or desktop account.</p>
+        <button>Grant access</button>
+    </form>
+    {{else}}
+    <p>Enroll the source and destination devices first.</p>
+    <a class="button" href="/connect">Connect a device</a>
+    {{end}}
+    <p><a href="/access-policy?network={{.Network.ID}}">Custom ports and other network permissions</a></p>
+</article>
+{{end}}
+<article>
+    <h2>Remote connections</h2>
+    {{range .Grants}}
+    <div class="heading">
+        <div>
+            <strong>{{.Source.Name}} → {{.Destination.Name}}</strong>
+            <p>{{.Service}} · <code>{{.Endpoint}}</code></p>
+            {{if $.Applied}}{{if .Command}}
+            <pre>{{.Command}}</pre>
+            <p class="muted">Uses your local username. Set the correct remote account and verify the host key independently before first use.</p>
+            {{else}}<p class="muted">Enter the overlay address and port in your authenticated client. Validate the destination certificate or identity.</p>{{end}}{{else}}<p class="muted">Awaiting verification of current policy.</p>{{end}}
+        </div>
+        {{if $.Admin}}
+        <form method="post" action="/remote-access">
+            {{template "csrf" $.Layout}}
+            <input type="hidden" name="network" value="{{$.Network.ID}}">
+            <input type="hidden" name="action" value="remove">
+            <input type="hidden" name="source" value="{{.Source.ID}}">
+            <input type="hidden" name="destination" value="{{.Destination.ID}}">
+            <input type="hidden" name="port" value="{{.Port}}">
+            <button class="quiet">Remove access</button>
+        </form>
+        {{end}}
+    </div>
+    {{else}}
+    <p>No active TCP permissions{{if not .Admin}} for your devices{{end}} in this network.</p>
+    {{end}}
+</article>
+{{else}}
+<article>
+    <h2>Standard network</h2>
+    <p>Standard meshes may already allow peer or LAN connectivity. The addresses below are connection hints, not scoped permissions or evidence that a service is running. Use an enrolled device on this network.</p>
+    {{if .LAN}}<p>Advertised LAN route: <code>{{.LAN}}</code>. Use the actual LAN address and service port; this is not proof of reachability.</p>{{end}}
+    {{if .LAN6}}<p>Advertised IPv6 LAN route: <code>{{.LAN6}}</code>.</p>{{end}}
+    {{if .Admin}}<a class="button quiet" href="/access-policy?network={{.Network.ID}}">Network access settings</a>{{else}}<a class="button quiet" href="/my-devices">My devices</a>{{end}}
+</article>
+<article>
+    <h2>Enrolled targets{{if not .Admin}} you own{{end}}</h2>
+    <p>These are default service ports. Authenticate separately, verify server identity and use the actual configured port.</p>
+    {{range .StandardTargets}}
+    <div class="heading">
+        <div>
+            <strong>{{.Name}} · {{.IP}}</strong>
+            <pre>{{.SSH}}</pre>
+            <p>RDP <code>{{.RDP}}</code> · VNC <code>{{.VNC}}</code></p>
+        </div>
+    </div>
+    {{else}}<p>No active devices available.</p>{{end}}
+    {{template "pager" .TargetPager}}
+</article>
+{{end}}
+{{else}}
+<article><h2>No networks available</h2><p>Ask an administrator for a network invitation, then connect a device.</p><a class="button quiet" href="/connect">Connect a device</a></article>
+{{end}}
+{{template "foot"}}

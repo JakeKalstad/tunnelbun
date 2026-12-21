@@ -270,13 +270,23 @@ func TestFreshGuidedSetup(t *testing.T) {
 
 	admin, csrf := login("admin")
 	w := call("GET", "/", nil, admin)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "No networks yet") || !strings.Contains(w.Body.String(), "Prepare your host") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "No networks yet") || !strings.Contains(w.Body.String(), "Welcome to Tunnelbun") || !strings.Contains(w.Body.String(), "Install an application") {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	for _, goal := range []string{"home", "cluster", "peer", "agent", "host", "dns", "local-dns"} {
 		w := call("GET", "/start?goal="+goal, nil, admin)
 		if w.Code != 200 || !strings.Contains(w.Body.String(), "Create network") {
 			t.Fatalf("%s: %d %s", goal, w.Code, w.Body.String())
+		}
+	}
+	w = call("GET", "/start?goal=private-ai", nil, admin)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Open Private AI") || strings.Contains(w.Body.String(), "Create network &amp; continue") {
+		t.Fatalf("Private AI incorrectly requires a network: %d %s", w.Code, w.Body.String())
+	}
+	w = call("GET", "/start?goal=cluster", nil, admin)
+	for _, want := range []string{"Create a local cluster", "Create a GPU cluster", "Connect an existing cluster"} {
+		if w.Code != 200 || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("missing cluster path %q", want)
 		}
 	}
 	if len(st.Snapshot().Networks) != 0 {
@@ -309,6 +319,9 @@ func TestFreshGuidedSetup(t *testing.T) {
 		w := call("GET", path, nil, admin)
 		if w.Code != 200 {
 			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
+		}
+		if strings.HasPrefix(path, "/quickstart-ai") && (!strings.Contains(w.Body.String(), "Set up my computer") || !strings.Contains(w.Body.String(), "Use an existing cluster") || strings.Contains(w.Body.String(), "Advanced Private AI deployment")) {
+			t.Fatal("fresh AI setup did not guide onboarding", path)
 		}
 	}
 }

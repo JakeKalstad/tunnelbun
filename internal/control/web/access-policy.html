@@ -2,7 +2,7 @@
     <div>
         <h1>Network access</h1>
         <p class="muted">Restrict what devices can reach through their managed gateway.</p>
-    </div><a class="button quiet" href="/audit/export">Export activity</a>
+    </div><a class="button quiet" href="/remote-access">Remote access</a><a class="button quiet" href="/audit/export">Export activity</a>
 </div>
 <form method="get" action="/access-policy" class="toolbar"><label>Network<select name="network">{{range .Networks}}
             <option value="{{.ID}}" {{if eq .ID $.Network.ID}}selected{{end}}>{{.Label}}</option>
@@ -30,9 +30,9 @@
         <h2>Allow a service</h2>
         <form method="post" action="/access-policy">{{template "csrf" .Layout}}<input type="hidden" name="network"
                 value="{{.Network.ID}}"><input type="hidden" name="action" value="add">
-            <div class="form-grid"><label>From<select name="source" required>{{range .Devices}}{{if ne .ID
+            <div class="form-grid"><label>From<select name="source" required><option value="">Choose source device</option>{{range .Devices}}{{if ne .ID
                         $.Gateway.NodeID}}<option value="{{.ID}}">{{.Name}} · {{.IP}}</option>
-                        {{end}}{{end}}</select></label><label>To<select name="destination" required>{{range .Devices}}
+                        {{end}}{{end}}</select></label><label>To<select name="destination" required><option value="">Choose destination device</option>{{range .Devices}}
                         <option value="{{.ID}}">{{.Name}} · {{.IP}}</option>
                         {{end}}</select></label><label>Protocol<select name="protocol">
                         <option>tcp</option>

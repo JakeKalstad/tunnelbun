@@ -44,7 +44,7 @@ func TestExecutionHostRoutes(t *testing.T) {
 		handler.ServeHTTP(w, r)
 		return w
 	}
-	if w := request("GET", "/agents", "", "", nil); w.Code != 403 {
+	if w := request("GET", "/agents", "", "", nil); w.Code != 303 || !strings.HasPrefix(w.Header().Get("Location"), "/login?") {
 		t.Fatal(w.Code)
 	}
 	login := request("GET", "/login", "", "", nil)

@@ -206,6 +206,10 @@ func renderConnect(w http.ResponseWriter, name string, v connectView) { renderHT
 func (s *Server) activate(w http.ResponseWriter, r *http.Request) {
 	sess, u, ok := s.idp.Auth(r)
 	if !ok {
+		if r.Method == "POST" {
+			s.signIn(w, r)
+			return
+		}
 		dest := "tunnelbun-activate"
 		if code := r.URL.Query().Get("code"); identity.ValidDeviceCode(code) {
 			dest += ":" + code
@@ -221,8 +225,7 @@ func (s *Server) activate(w http.ResponseWriter, r *http.Request) {
 		renderConnect(w, "activate.html", v)
 		return
 	}
-	if r.ParseForm() != nil || r.PostForm.Get("csrf") != sess.CSRF {
-		fail(w, 403)
+	if !s.validBrowserForm(w, r, sess) {
 		return
 	}
 	code := strings.ToUpper(strings.TrimSpace(r.PostForm.Get("code")))
@@ -235,7 +238,7 @@ func (s *Server) activate(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if !allowed(u, q.Request.Network) {
-			fail(w, 403)
+			s.forbidden(w, r)
 			return
 		}
 		switch r.PostForm.Get("decision") {
@@ -335,14 +338,7 @@ func (s *Server) connectionView(r *http.Request, u identity.User) connectView {
 func (s *Server) connectPage(w http.ResponseWriter, r *http.Request) {
 	_, u, ok := s.idp.Auth(r)
 	if !ok {
-		dest := "tunnelbun-connect"
-		if r.URL.Query().Get("platform") == "agent" {
-			dest = "tunnelbun-agent"
-		}
-		if net := r.URL.Query().Get("network"); core.ValidNetworkID(net) {
-			dest += ":" + net
-		}
-		http.Redirect(w, r, "/login?request="+url.QueryEscape(dest), 303)
+		s.signIn(w, r)
 		return
 	}
 	v := s.connectionView(r, u)
@@ -357,9 +353,8 @@ func connectTemplate(v connectView) string {
 func (s *Server) export(w http.ResponseWriter, r *http.Request) {
 	s.accessMu.RLock()
 	defer s.accessMu.RUnlock()
-	sess, u, ok := s.idp.Auth(r)
-	if !ok || r.ParseForm() != nil || r.PostForm.Get("csrf") != sess.CSRF {
-		fail(w, 403)
+	_, u, ok := s.userPost(w, r)
+	if !ok {
 		return
 	}
 	net, name := r.PostForm.Get("network"), r.PostForm.Get("name")

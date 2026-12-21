@@ -68,11 +68,20 @@ func main() {
 			}
 			rotateOIDCKey(os.Args[1] == "revoke-oidc-keys")
 			return
-		case "reset-mfa":
+		case "revoke-restored-credentials":
 			if len(os.Args) != 3 || os.Args[2] != "--confirm" {
-				log.Fatal("usage: tunnelbun reset-mfa --confirm (stop controller first)")
+				log.Fatal("usage: tunnelbun revoke-restored-credentials --confirm (stop controller first)")
 			}
-			resetMFA()
+			revokeRestoredCredentials()
+			return
+		case "reset-mfa":
+			target := env("BOOTSTRAP_USER", "admin")
+			if len(os.Args) == 5 && os.Args[2] == "--user" && os.Args[4] == "--confirm" && os.Args[3] != "" {
+				target = os.Args[3]
+			} else if len(os.Args) != 3 || os.Args[2] != "--confirm" {
+				log.Fatal("usage: tunnelbun reset-mfa [--user USER] --confirm (stop controller first)")
+			}
+			resetMFA(target)
 			return
 		case "reset-password":
 			resetPassword()
@@ -167,7 +176,7 @@ func main() {
 	if retention != "standard" && retention != "zdr" {
 		log.Fatal("TUNNELBUN_RETENTION must be standard or zdr")
 	}
-	h, e := control.New(ctx, s, control.Settings{ZeroDataRetention: retention == "zdr", AuditHistory: db.audit, CommitDomains: db.commitDomains, IdentityStore: ids, TURN: turn, AgentDownloadDir: env("AGENT_DOWNLOAD_DIR", "./bin"), PrivateCA: ca, CAFingerprint: fingerprint, BaseURL: base})
+	h, e := control.New(ctx, s, control.Settings{Inbox: db.inbox, Push: db.push, PushSender: db.pushSender, ZeroDataRetention: retention == "zdr", AuditHistory: db.audit, CommitDomains: db.commitDomains, IdentityStore: ids, TURN: turn, AgentDownloadDir: env("AGENT_DOWNLOAD_DIR", "./bin"), PrivateCA: ca, CAFingerprint: fingerprint, BaseURL: base})
 	if e != nil {
 		log.Fatal(e)
 	}
@@ -326,7 +335,7 @@ func rotateOIDCKey(emergency bool) {
 	log.Print("OIDC signing key rotated; previous public keys remain in JWKS for 24 hours. Restart controller; browser sessions and opaque access tokens require renewed authentication.")
 }
 
-func resetMFA() {
+func resetMFA(target string) {
 	state := env("STATE_FILE", "./data/state.sqlite3")
 	for _, p := range []string{state} {
 		lock, e := core.LockState(p)
@@ -341,8 +350,26 @@ func resetMFA() {
 	}
 	defer db.close()
 	st := db.identity
-	if e = st.ResetAdminMFA(env("BOOTSTRAP_USER", "admin")); e != nil {
+	if e = st.ResetUserMFA(env("BOOTSTRAP_USER", "admin"), target); e != nil {
 		log.Fatal(e)
 	}
-	log.Print("Administrator MFA reset; re-enroll immediately")
+	log.Print("Account MFA reset; re-enroll immediately")
+}
+
+func revokeRestoredCredentials() {
+	state := env("STATE_FILE", "./data/state.sqlite3")
+	lock, err := core.LockState(state)
+	if err != nil {
+		log.Fatal("Stop the controller first: ", err)
+	}
+	defer lock.Close()
+	db, err := openControllerStorage(state, "", "", "", false)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.close()
+	if err = db.identity.RevokeRestoredCredentials(env("BOOTSTRAP_USER", "admin")); err != nil {
+		log.Fatal(err)
+	}
+	log.Print("Restored human credentials invalidated; replace recovery codes, review passwords and MFA seeds, revoke restored machine/device credentials separately, purge relying-party JWKS caches")
 }

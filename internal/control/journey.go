@@ -22,6 +22,7 @@ var setupGoals = []setupGoal{
 	{"cluster", "Managed cluster mesh", "Connect Linux hosts and deploy a Kubernetes cluster with a private API endpoint.", "Set up a cluster"},
 	{"peer", "Encrypted peer session", "Invite another person for private browser-to-browser text, voice and video.", "Start a private session"},
 	{"agent", "Agentic workload", "Give Hermes, vLLM or another workload its own private network identity and controlled access.", "Set up a workload"},
+	{"private-ai", "Private AI", "Deploy Pipkin and vLLM on a local or connected GPU cluster.", "Deploy Private AI"},
 	{"host", "Use this machine as a gateway", "Connect a Linux host to a network and optionally share access to its local LAN.", "Set up gateway host"},
 	{"dns", "Provide private DNS and ad blocking", "Set up a filtering resolver for connected devices on a selected gateway.", "Set up DNS protection"},
 	{"local-dns", "Protect browsing on the gateway itself", "Send the gateway computer's own DNS requests through its filtering resolver.", "Set up local DNS"},
@@ -181,7 +182,7 @@ func (s *Server) journey(r *http.Request, u identity.User, goal, network string)
 	case "agent":
 		addGateway()
 		if v.Admin {
-			add("Quick start: Pipkin and private inference", "Choose a Hugging Face model, deployment target and retention policy.", "", "Open AI quick start", "/quickstart-ai?network="+q)
+			add("Deploy Private AI", "Connect a GPU cluster, choose a model and run Pipkin with vLLM. Advanced managed Linux VPN deployment is also available.", "", "Open Private AI", "/quickstart-ai?network="+q)
 			add("Decide what the workload may reach", "For a restricted workload, review network access rules and explicitly grant required peer services. The persistent runtime also has default-deny namespace rules.", "", "Configure network access", "/access-policy?network="+q)
 		}
 		add("Download profile, install runtime and deploy", "Use an individual VPN profile, a trusted runtime outside your home directory for managed mode, and explicit permissions. Interactive mode can use your normal user installation.", "", "Open workload wizard", "/connect?platform=agent&network="+q)
@@ -195,7 +196,7 @@ func (s *Server) journey(r *http.Request, u identity.User, goal, network string)
 func (s *Server) startPage(w http.ResponseWriter, r *http.Request) {
 	_, u, ok := s.idp.Auth(r)
 	if !ok {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		s.signIn(w, r)
 		return
 	}
 	goal, network := r.URL.Query().Get("goal"), r.URL.Query().Get("network")
@@ -205,7 +206,7 @@ func (s *Server) startPage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !goalAllowed(u, goal) {
-			fail(w, http.StatusForbidden)
+			s.forbidden(w, r)
 			return
 		}
 	}
@@ -234,7 +235,7 @@ func (s *Server) startCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	u, ok := s.idp.Store.User(sess.Username)
 	if !ok {
-		fail(w, http.StatusForbidden)
+		s.forbidden(w, r)
 		return
 	}
 	goal := r.PostForm.Get("goal")

@@ -98,3 +98,35 @@ func TestZDRHostEvidenceIsTransient(t *testing.T) {
 		t.Fatal("standard workload verified", err)
 	}
 }
+
+func TestStopStaleGenerationAndRevoke(t *testing.T) {
+	s, err := openFixtureNetworks(filepath.Join(t.TempDir(), "state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, token, err := s.RegisterExecutionHost("worker", "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := WorkloadReport{Name: "inference", Generation: "0123456789abcdef0123456789abcdef", State: "active"}
+	if _, err = s.PollExecutionHost(h.ID, token, []WorkloadReport{report}); err != nil {
+		t.Fatal(err)
+	}
+	delete(s.hostObservations, h.ID)
+	if err = s.SetWorkloadDesired(h.ID, report.Name, report.Generation, "running", "admin"); err == nil {
+		t.Fatal("stale start accepted")
+	}
+	if err = s.SetWorkloadDesired(h.ID, report.Name, report.Generation, "stopped", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RevokeExecutionHost(h.ID, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.PollExecutionHost(h.ID, token, []WorkloadReport{report}); !errors.Is(err, ErrDenied) {
+		t.Fatal(err)
+	}
+	w := s.Snapshot().ExecutionHosts[h.ID].Workloads[report.Name]
+	if w.Desired != "stopped" || w.State != "unknown" {
+		t.Fatal(w)
+	}
+}

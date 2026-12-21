@@ -6,7 +6,7 @@
     </div>
     <div class="actions">
         <a class="button quiet" href="/agents">Refresh</a>
-        <a class="button" href="/quickstart-ai">AI quick start</a>
+        <a class="button" href="/quickstart-ai">Private AI</a>
         <a class="button quiet" href="/connect?platform=agent">Deploy a custom agent</a>
     </div>
 </div>
@@ -60,12 +60,12 @@
         <form method="post" action="/agents">
             {{template "csrf" $.Layout}}
             <input type="hidden" name="host" value="{{$id}}">
-            <button name="action" value="revoke" class="quiet">Revoke host access</button>
+            <button name="action" value="revoke" class="quiet">Revoke host and request stop</button>
         </form>
         {{end}}
     </div>
     {{if $host.Revoked}}
-    <p>Remote management is disabled. Running workloads are not terminated by host revocation.</p>
+    <p>Remote management is disabled. Updated execution hosts request stop and disable startup after credential rejection. Actual termination is not confirmed; check the host if offline.</p>
     {{else}}
     <div class="cards">
         {{range $name, $work := $host.Workloads}}
@@ -97,7 +97,7 @@
                 <input type="hidden" name="name" value="{{$name}}">
                 <input type="hidden" name="generation" value="{{$work.Generation}}">
                 <button name="action" value="running" {{if eq $work.State "unknown"}}disabled{{end}}>Start</button>
-                <button name="action" value="stopped" class="quiet" {{if eq $work.State "unknown"}}disabled{{end}}>Stop</button>
+                <button name="action" value="stopped" class="quiet">Stop and disable autostart</button>
             </form>
             {{if eq $work.State "failed"}}
             <p class="muted">Inspect service status on the execution host; ZDR application logs are disabled. Host checks do not certify inference or client-side retention. Failed services are not repeatedly restarted by the poller.</p>

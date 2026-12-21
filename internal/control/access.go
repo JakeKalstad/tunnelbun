@@ -3,12 +3,13 @@ package control
 import (
 	"encoding/json"
 	"errors"
-	"tunnelbun/internal/core"
 	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
 	"time"
+	"tunnelbun/internal/core"
+	"tunnelbun/internal/identity"
 )
 
 type accessView struct {
@@ -36,8 +37,7 @@ func (s *Server) accessPage(w http.ResponseWriter, r *http.Request) {
 		s.accessMu.RLock()
 		defer s.accessMu.RUnlock()
 	}
-	if _, ok := s.auth(r); !ok {
-		fail(w, 403)
+	if _, ok := s.requireAdmin(w, r); !ok {
 		return
 	}
 	d := s.store.Snapshot()
@@ -52,7 +52,8 @@ func (s *Server) accessPage(w http.ResponseWriter, r *http.Request) {
 		id = r.PostForm.Get("network")
 		p := d.AccessPolicies[id]
 		var e error
-		switch r.PostForm.Get("action") {
+		action := r.PostForm.Get("action")
+		switch action {
 		case "enable":
 			if r.PostForm.Get("confirm") != id || p.Restricted {
 				e = core.ErrInvalid
@@ -72,35 +73,11 @@ func (s *Server) accessPage(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 			target := core.AccessRule{Source: r.PostForm.Get("source"), Destination: r.PostForm.Get("destination"), Protocol: r.PostForm.Get("protocol"), Port: port}
-			rules := []core.AccessRule{}
-			found := false
-			for _, g := range p.Rules {
-				if g == target {
-					found = true
-					if r.PostForm.Get("action") == "remove" {
-						continue
-					}
-				}
-				a, aok := d.Nodes[g.Source]
-				b, bok := d.Nodes[g.Destination]
-				if aok && bok && !a.Revoked && !b.Revoked {
-					rules = append(rules, g)
-				}
-			}
-			if r.PostForm.Get("action") == "add" {
-				if found {
-					e = core.ErrInvalid
-				} else {
-					rules = append(rules, target)
-				}
-			} else if !found {
-				e = core.ErrInvalid
-			}
-			p.Rules = rules
+			e = s.store.ChangeAccessRule(id, sess.Username, target, action == "add")
 		default:
 			e = core.ErrInvalid
 		}
-		if e == nil {
+		if e == nil && (action == "enable" || action == "disable") {
 			e = s.store.SetAccessPolicy(id, sess.Username, p)
 		}
 		if e == nil {
@@ -159,7 +136,15 @@ func (s *Server) auditExport(w http.ResponseWriter, r *http.Request) {
 	s.accessMu.RLock()
 	defer s.accessMu.RUnlock()
 	if _, ok := s.auth(r); !ok {
-		fail(w, 403)
+		if browserNavigation(r) {
+			if _, _, signedIn := s.idp.Auth(r); signedIn {
+				s.forbidden(w, r)
+			} else {
+				http.Redirect(w, r, identity.BrowserLoginURL("/audit", false), http.StatusSeeOther)
+			}
+		} else {
+			fail(w, 403)
+		}
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

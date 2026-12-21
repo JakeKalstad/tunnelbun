@@ -1,0 +1,94 @@
+{{template "head" .Layout}}
+<div class="private-ai">
+<p class="breadcrumb">{{if .AIIntent}}<a href="{{.ResumeURL}}">Private AI</a>{{else}}<a href="/clusters">Kubernetes</a>{{end}} / GPU setup</p>
+<div class="heading">
+    <div>
+        <h1>Prepare a computer for private AI</h1>
+        <p class="muted">Prepare NVIDIA GPUs for private models and AI workloads. Your existing clusters and applications stay in place.</p>
+    </div>
+    <a class="button quiet" href="{{.ResumeURL}}">Private AI</a>
+</div>
+<section class="panel">
+    <h2>Choose how to get started</h2>
+    <div class="cards">
+        <article>
+            <h3>Set up this computer</h3>
+            <p>Recommended for a Linux laptop with an NVIDIA GPU. The local assistant checks drivers, installs the Container Toolkit if needed, and creates a GPU-enabled Minikube cluster with a private API.</p>
+            <a class="button" href="#new-gpu">Set up this computer</a>
+        </article>
+        <article>
+            <h3>Use an existing AI workspace</h3>
+            <p>Check Kubernetes GPU registration and enable readiness reporting. No existing node or workload configuration is replaced.</p>
+            <a class="button quiet" href="#existing-gpu">Check existing cluster</a>
+        </article>
+    </div>
+</section>
+<section class="panel" id="existing-gpu">
+    <h2>Check an existing cluster</h2>
+    {{if .Clusters}}
+    <form class="ai-search" method="get" action="/gpu-setup#existing-gpu">
+        {{if .AIIntent}}<input type="hidden" name="intent" value="private-ai">{{end}}
+        <input type="hidden" name="draft" value="{{.Draft}}">
+        <label>Connected cluster
+            <select name="connector" required>
+                <option value="">Choose a cluster</option>
+                {{range .Clusters}}
+                <option value="{{.ID}}" {{if eq .ID $.Connector}}selected{{end}}>{{.Label}} · {{.Context}}</option>
+                {{end}}
+            </select>
+        </label>
+        <button class="quiet">Check cluster</button>
+    </form>
+    {{else}}
+    <p>No healthy connector with a private API endpoint is reporting yet.</p>
+    <a class="button quiet" href="{{.ExistingConnectionURL}}">Connect a cluster</a>
+    {{end}}
+    {{if .Selected.ID}}
+    <div class="ai-release">
+        {{if .Selected.GPU.Known}}
+            {{if .Selected.GPU.Blocked}}<span class="status-pill warn">GPU setup needed</span>{{else}}<span class="status-pill good">GPU registered</span>{{end}}
+            <p><strong>{{.Selected.GPU.Ready}}</strong> ready-node GPU resources · {{.Selected.GPU.Total}} registered · {{.Selected.GPU.Nodes}} ready GPU nodes</p>
+        {{else}}
+            <span class="status-pill warn">GPU readiness unknown</span>
+        {{end}}
+        <p>{{.Selected.GPU.Message}}</p>
+    </div>
+    <h3>Manage GPU readiness</h3>
+    <p>Open the authorised local assistant to check this connector and enable read-only GPU reporting. The connector reports aggregate NVIDIA GPU counts, never node identities, logs, configuration or credentials. Existing application permissions are unchanged.</p>
+    <p><a class="button" href="{{.LocalSetupURL}}" target="_blank" rel="noopener noreferrer">Open local assistant</a></p>
+    <p class="muted">If it is not running, start <code>make provision-local</code> and authorise the browser on the management computer. Refresh GPU status after the next connector report.</p>
+    <details>
+        <summary>Advanced: terminal hardware diagnostics and GPU permissions</summary>
+        <p>Use the same kubeconfig as connector setup. The local health check is read-only apart from pulling a public diagnostic container.</p>
+        <pre>{{.InspectCommand}}</pre>
+        <pre>{{.ReportCommand}}</pre>
+        <p>Restart the updated connector with its existing configuration if necessary, then refresh.</p>
+    </details>
+    {{if .Selected.GPU.Blocked}}
+    <aside>No GPU is currently ready. For a Kind or k3d cluster created without GPU passthrough, a new GPU development cluster is recommended. For a native GPU node, check the driver, runtime and <a href="https://github.com/NVIDIA/k8s-device-plugin" rel="noreferrer">device plugin</a> on that node.</aside>
+    {{end}}
+    <div class="actions">
+        <a class="button quiet" href="/gpu-setup?connector={{.Connector}}{{if .AIIntent}}&amp;intent=private-ai{{end}}&amp;draft={{.Draft}}#existing-gpu">Refresh GPU status</a>
+        {{if not .Selected.GPU.Blocked}}<a class="button" href="{{.ReturnURL}}">Continue to Private AI</a>{{else}}<a class="button" href="#new-gpu">Create a GPU cluster instead</a>{{end}}
+    </div>
+    {{end}}
+</section>
+<section class="panel" id="new-gpu">
+    <h2>Set up a private AI workspace</h2>
+    <h3>Guided local setup</h3>
+    <p>Register a connection once, then use the local assistant on the GPU machine to prepare the host, create or recover the workspace, and connect it. GPU readiness is checked as part of connecting. If you already registered a connector, reuse it rather than creating another.</p>
+    <div class="actions"><a class="button" href="{{.NewConnectionURL}}">Register GPU connection</a></div>
+    <p>After registering, copy the connection-specific launch command from the registration page. Enter its token once at the hidden terminal prompt, then open the printed browser link. The assistant opens the selected registration directly and guides you through workspace preparation and connection.</p>
+    <aside class="notice">Initial privileged host preparation requires explicit terminal confirmation before browser authorisation. Docker may be restarted. The helper does not change your GPU driver, lower kernel hardening, enable global NVIDIA runtime defaults or delete any cluster. Automatic Toolkit installation supports Ubuntu/Debian. A missing official NVIDIA repository keyring or source is repaired after confirmation; conflicting existing files are never overwritten.</aside>
+    <details>
+        <summary>Advanced: alternate name or host preparation only</summary>
+        <pre>python3 deploy/gpu-setup.py --profile ai-lab create
+python3 deploy/gpu-setup.py prepare-host</pre>
+        <p>The default profile is <code>tunnelbun-gpu</code>. A separate private kubeconfig is created. Keep its path for launching Private AI; the helper prints the export command. If a previous setup stopped halfway through, inspect that profile rather than rerunning creation over it.</p>
+    </details>
+    <p>After the connector reports healthy, return to Private AI to select the GPU cluster and a model. Runtime and retention controls are checked separately.</p>
+    <a class="button quiet" href="{{.ResumeURL}}">Return to Private AI</a>
+    <p class="muted">Development clusters are not a ZDR certification. Verify CNI isolation, host swap and workload runtime controls before processing sensitive data. For shared or production GPU infrastructure, connect an existing GPU-capable Kubernetes cluster instead.</p>
+</section>
+</div>
+{{template "foot" .Layout}}

@@ -88,12 +88,19 @@ func request(ctx context.Context, c *http.Client, method, uri, token string, inp
 	if output == nil {
 		return resp.StatusCode, nil
 	}
-	d := json.NewDecoder(io.LimitReader(resp.Body, 1<<20))
+	limit := int64(1 << 20)
+	// A /16 gateway can legitimately receive thousands of descriptors.
+	// Keep other endpoints at the original 1 MiB response ceiling.
+	if _, ok := output.(*core.Config); ok {
+		limit = 32 << 20
+	}
+	bounded := &io.LimitedReader{R: resp.Body, N: limit + 1}
+	d := json.NewDecoder(bounded)
 	if e = d.Decode(output); e != nil {
 		return resp.StatusCode, e
 	}
-	if d.Decode(new(any)) != io.EOF {
-		return resp.StatusCode, errors.New("unexpected trailing response")
+	if d.Decode(new(any)) != io.EOF || bounded.N <= 0 {
+		return resp.StatusCode, errors.New("oversized or unexpected trailing response")
 	}
 	return resp.StatusCode, nil
 }
@@ -367,19 +374,32 @@ func syncconf(ctx context.Context, s State, c core.Config) error {
 }
 
 // Down deletes only a WireGuard interface marked as belonging to this device.
-func Down(ctx context.Context, s State) error { return remove(ctx, s) }
+func Down(ctx context.Context, s State) error {
+	if err := remove(ctx, s); err != nil {
+		return err
+	}
+	// Only release the gate once the owned interface is absent, otherwise
+	// stale quarantine would obstruct a subsequent unrelated enrollment.
+	return removeLease(ctx, s)
+}
 func Run(ctx context.Context, s State, grace time.Duration, logf func(string, ...any)) error {
 	return RunWithFirewall(ctx, s, grace, logf, false, "")
 }
 func RunWithFirewall(ctx context.Context, s State, grace time.Duration, logf func(string, ...any), firewall bool, lan string) error {
-	if grace < 20*time.Second {
-		return errors.New("outage grace must be at least 20 seconds")
+	if grace < 20*time.Second || grace > 24*time.Hour {
+		return errors.New("outage grace must be between 20 seconds and 24 hours")
 	}
 	if !validState(s) {
 		return errors.New("invalid state")
 	}
 	if e := Down(ctx, s); e != nil {
 		return e
+	}
+	leaseCtx, leaseCancel := context.WithTimeout(ctx, 5*time.Second)
+	leaseErr := applyLease(leaseCtx, s, 0)
+	leaseCancel()
+	if leaseErr != nil {
+		return leaseErr
 	}
 	active := false
 	var previous []byte
@@ -400,6 +420,11 @@ func RunWithFirewall(ctx context.Context, s State, grace time.Duration, logf fun
 	}
 	defer func() {
 		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if e := applyLease(c, s, 0); e != nil {
+			logf("lease quarantine failed: %v", e)
+		}
+		cancel()
+		c, cancel = context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if e := Down(c, s); e != nil {
 			logf("cleanup failed: %v", e)
@@ -417,7 +442,6 @@ func RunWithFirewall(ctx context.Context, s State, grace time.Duration, logf fun
 		if e == nil {
 			e = ValidateConfig(s, cfg)
 			if e != nil {
-				sendHealth(ctx, cl, s, cfg, false, false, "Controller returned invalid policy")
 				return fmt.Errorf("invalid controller policy: %w", e)
 			}
 		}
@@ -490,10 +514,18 @@ func RunWithFirewall(ctx context.Context, s State, grace time.Duration, logf fun
 					}
 				}
 			}
-			if firewall && (!active || !bytes.Equal(current, previous) || appliedLAN != previousLAN) {
+			changed := !active || !bytes.Equal(current, previous) || appliedLAN != previousLAN
+			if changed {
+				if e = applyLease(c, s, 0); e != nil {
+					cancel()
+					return e
+				}
+			}
+			// Reinstall the dedicated firewall on each successful poll, rather
+			// than trusting a potentially stale or externally removed table.
+			if firewall {
 				if e = applyFirewall(c, s, cfg, appliedLAN); e != nil {
 					cancel()
-					sendHealth(ctx, cl, s, cfg, false, false, "Gateway firewall could not be applied")
 					return fmt.Errorf("gateway firewall: %w", e)
 				}
 			}
@@ -511,10 +543,12 @@ func RunWithFirewall(ctx context.Context, s State, grace time.Duration, logf fun
 			} else if !bytes.Equal(current, previous) {
 				e = syncconf(c, s, cfg)
 			}
+			if e == nil {
+				e = applyLease(c, s, grace)
+			}
 			cancel()
-			if e != nil && len(previous) > 0 && !bytes.Equal(current, previous) {
-				sendHealth(ctx, cl, s, cfg, false, false, "Updated tunnel policy could not be applied")
-				return fmt.Errorf("apply changed policy: %w", e)
+			if e != nil {
+				return fmt.Errorf("apply tunnel policy: %w", e)
 			}
 			if e == nil {
 				if !active || !bytes.Equal(current, previous) || appliedLAN != previousLAN {

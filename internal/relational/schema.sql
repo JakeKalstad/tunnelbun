@@ -55,6 +55,18 @@ CREATE TABLE execution_hosts (
  id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, token_hash TEXT NOT NULL,
  revoked BOOLEAN NOT NULL DEFAULT FALSE
 );
+CREATE TABLE IF NOT EXISTS ai_workspace_watches (
+ host_id TEXT NOT NULL REFERENCES execution_hosts(id) ON DELETE CASCADE,
+ namespace TEXT NOT NULL, PRIMARY KEY(host_id,namespace)
+);
+CREATE TABLE IF NOT EXISTS cluster_setup_jobs (
+ host_id TEXT PRIMARY KEY REFERENCES execution_hosts(id) ON DELETE CASCADE,
+ phase TEXT NOT NULL, status TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ai_launch_plans (
+ host_id TEXT NOT NULL REFERENCES execution_hosts(id) ON DELETE CASCADE,
+ namespace TEXT NOT NULL, plan_json TEXT NOT NULL, PRIMARY KEY(host_id,namespace)
+);
 CREATE TABLE execution_workloads (
  host_id TEXT NOT NULL REFERENCES execution_hosts(id) ON DELETE CASCADE,
  name TEXT NOT NULL, deployment_id TEXT NOT NULL, runtime TEXT NOT NULL,

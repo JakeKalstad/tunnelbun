@@ -67,10 +67,15 @@ func (s *Store) ReportHealth(id, token string, h Health) error {
 		s.health = map[string]Health{}
 	}
 	now := time.Now().UTC()
-	for id, old := range s.health {
-		if now.Sub(old.Observed) > HealthTTL {
-			delete(s.health, id)
+	// Expiry is still enforced on every read. Sweep only periodically,
+	// not once per device report (which otherwise becomes quadratic).
+	if now.Sub(s.lastHealthSweep) >= HealthTTL {
+		for id, old := range s.health {
+			if now.Sub(old.Observed) > HealthTTL {
+				delete(s.health, id)
+			}
 		}
+		s.lastHealthSweep = now
 	}
 	if old, ok := s.health[id]; ok && now.Sub(old.Observed) < time.Second {
 		return ErrInvalid

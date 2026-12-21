@@ -93,3 +93,77 @@ func TestNetworkRepositoryRejectsAuditGap(t *testing.T) {
 		t.Fatal(m.events)
 	}
 }
+
+func TestAIWorkspaceTrackingRows(t *testing.T) {
+	m := &txMock{}
+	db := sql.OpenDB(txConnector{m})
+	defer db.Close()
+	r, _ := NewNetworkRepository(db, Postgres)
+	prev, next := networkSample(), networkSample()
+	h := next.ExecutionHosts["h"]
+	h.AIWorkspaces = []string{"ai-test"}
+	next.ExecutionHosts["h"] = h
+	if err := r.Commit(prev, next); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(m.events, "\n"), "INSERT INTO ai_workspace_watches") {
+		t.Fatal(m.events)
+	}
+	m.events = nil
+	if err := r.Commit(next, prev); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(m.events, "\n"), "DELETE FROM ai_workspace_watches") {
+		t.Fatal(m.events)
+	}
+}
+
+func TestClusterSetupCheckpointRows(t *testing.T) {
+	m := &txMock{}
+	db := sql.OpenDB(txConnector{m})
+	defer db.Close()
+	r, _ := NewNetworkRepository(db, Postgres)
+	prev, next := networkSample(), networkSample()
+	h := next.ExecutionHosts["h"]
+	h.ClusterSetup = core.ClusterSetupRecord{Phase: "namespace", Status: "running", At: time.Now()}
+	next.ExecutionHosts["h"] = h
+	if err := r.Commit(prev, next); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(m.events, "\n"), "INSERT INTO cluster_setup_jobs") {
+		t.Fatal(m.events)
+	}
+	m.events = nil
+	if err := r.Commit(next, prev); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(m.events, "\n"), "DELETE FROM cluster_setup_jobs") {
+		t.Fatal(m.events)
+	}
+}
+
+func TestAIPlanRows(t *testing.T) {
+	m := &txMock{}
+	db := sql.OpenDB(txConnector{m})
+	defer db.Close()
+	r, _ := NewNetworkRepository(db, Postgres)
+	prev, next := networkSample(), networkSample()
+	h := next.ExecutionHosts["h"]
+	p := core.AIPlan{Namespace: "ai-test", Model: "Qwen/Qwen3", Revision: strings.Repeat("a", 40), VLLM: "vllm/vllm@sha256:" + strings.Repeat("a", 64), Pipkin: "ghcr.io/pipkin@sha256:" + strings.Repeat("b", 64), PVC: "models", Retention: "zdr", Binding: core.Hash("binding"), MemoryMiB: 8192, ContextTokens: 4096, StorageGiB: 20}
+	h.AIWorkspaces = []string{p.Namespace}
+	h.AIPlans = map[string]core.AIPlan{p.Namespace: p}
+	next.ExecutionHosts["h"] = h
+	if err := r.Commit(prev, next); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(m.events, "\n"), "INSERT INTO ai_launch_plans") {
+		t.Fatal(m.events)
+	}
+	m.events = nil
+	if err := r.Commit(next, prev); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(m.events, "\n"), "DELETE FROM ai_launch_plans") {
+		t.Fatal(m.events)
+	}
+}

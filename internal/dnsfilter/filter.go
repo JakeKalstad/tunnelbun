@@ -5,12 +5,12 @@ import (
 	"bufio"
 	"fmt"
 	"io"
-	"tunnelbun/internal/core"
 	"net/netip"
 	"os"
 	"regexp"
 	"sort"
 	"strings"
+	"tunnelbun/internal/core"
 )
 
 var ifaceRE = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,14}$`)
@@ -180,7 +180,7 @@ func RenderWithSource(w io.Writer, ip, iface, upstream, list, allow, source stri
 	}
 	sort.Strings(domains)
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Tunnelbun DNS filter. Bind only to the overlay address.\nlisten-address=%s\nbind-dynamic\nno-resolv\nno-hosts\nserver=%s\ncache-size=10000\ndomain-needed\nhost-record=tunnelbun-health.invalid,127.0.0.1,::1\naddress=/tunnelbun-block-test.invalid/\n", ip, u.String())
+	fmt.Fprintf(&b, "# Tunnelbun DNS filter. Bind only to the overlay address.\nlisten-address=%s\nbind-dynamic\nno-resolv\nno-hosts\nserver=%s\ncache-size=10000\ndomain-needed\nlocal=/local/\nlocal=/home.arpa/\nhost-record=tunnelbun-health.invalid,127.0.0.1,::1\naddress=/tunnelbun-block-test.invalid/\n", ip, u.String())
 	if logging {
 		b.WriteString("log-queries=extra\nlog-facility=-\n")
 	}

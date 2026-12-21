@@ -3,27 +3,33 @@
     <div>
         <p class="eyebrow">Infrastructure</p>
         <h1>Kubernetes</h1>
-        <p class="muted">Create and inspect development clusters on an enrolled Linux host.</p>
-    </div><a class="button quiet" href="/docs/kubernetes">Kubernetes guide</a>
+        <p class="muted">Create a local development cluster or use an enrolled mesh host. Deploy applications after setup.</p>
+    </div><div class="actions"><a class="button" href="/applications">Manage applications</a><a class="button quiet" href="/quickstart-ai">Private AI</a><a class="button quiet" href="/docs/kubernetes">Kubernetes guide</a></div>
 </div>
 <section class="wizard" aria-label="Kubernetes wizard">{{template "wizard-nav" .Steps}}<div class="wizard-body">
         <div class="wizard-main" data-step="{{.Step}}">{{if eq .Step "host"}}<article>
-                <h2>Cluster hosts</h2>{{if .Hosts}}<div class="cards">{{range .Hosts}}<section class="inventory-card">
+                <h2>Choose where to run your cluster</h2>
+                <div class="cards">
+                    <section class="inventory-card"><h3>Local development</h3><p>Run Kubernetes on this Linux machine. No VPN enrolment needed. The API listens on loopback only.</p><a class="button" href="/clusters?host=local&amp;step=configure">Create local cluster</a></section>
+                    <section class="inventory-card"><h3>GPU-enabled development cluster</h3><p>Prepare an NVIDIA GPU and create a separate local cluster for models and AI applications.</p><a class="button" href="/gpu-setup#new-gpu">Set up GPU cluster</a></section>
+                    <section class="inventory-card"><h3>Existing Kubernetes cluster</h3><p>Use kind, Minikube, k3d or another reachable Kubernetes context. No cluster recreation required.</p><a class="button quiet" href="/applications?new=1#connect-cluster">Connect existing cluster</a></section>
+                </div>
+                <h2>Enrolled mesh hosts</h2>{{if .Hosts}}<div class="cards">{{range .Hosts}}<section class="inventory-card">
                         <h3>{{.Label}}</h3>
                         <p class="muted">{{.Network}} · <code>{{.IP}}</code></p>
                         <p>{{if .Ready}}Tunnel ready{{else}}Tunnel not verified{{end}} · {{if
                             .Inventory.Observed.IsZero}}No recent infrastructure report{{else}}{{len
                             .Inventory.Clusters}} cluster(s) reported{{end}}</p><a class="button quiet"
-                            href="/clusters?host={{.ID}}">Manage host</a>
-                    </section>{{end}}</div>{{else}}<p>No managed Linux host enrolled. <a
-                        href="/connect?platform=linux">Connect a Linux host</a> to get started.</p>{{end}}
+                            href="/clusters?host={{.ID}}{{if $.Network}}&amp;network={{$.Network}}{{end}}">Manage host</a>
+                    </section>{{end}}</div>{{else}}<p>No managed Linux host enrolled. For optional VPN access, <a
+                        href="/connect?platform=linux{{if .Network}}&amp;network={{.Network}}{{end}}">Connect a Linux host</a> to get started.</p>{{end}}
             </article>
             {{else if eq .Step "preflight"}}<article>
                 <div class="heading">
                     <div>
                         <h2>{{.SelectedHost.Label}}</h2>
                         <p class="muted">Host-side operations only; the controller never accesses Docker.</p>
-                    </div><a class="button quiet" href="/clusters?host={{.Host}}">Refresh</a>
+                    </div><a class="button quiet" href="/clusters?host={{.Host}}{{if .Network}}&amp;network={{.Network}}{{end}}">Refresh</a>
                 </div>
                 {{if .Selected.Observed.IsZero}}<aside>Host prerequisites have not been reported recently. Run the
                     command below on the selected host. Older agents must be upgraded first.</aside>{{else}}<div
@@ -95,8 +101,8 @@ sudo systemctl start tunnelbun-cluster-report.service</pre>
                     <p>Stop reporting: <code>sudo systemctl disable --now tunnelbun-cluster-report.timer</code>.</p>
                 </details>
             </article>
-            <div class="wizard-actions"><a class="button quiet" href="/clusters">Change host</a><a class="button"
-                    href="/clusters?host={{.Host}}&amp;step=configure">Configure cluster</a></div>{{else if eq .Step
+            <div class="wizard-actions"><a class="button quiet" href="/clusters{{if .Network}}?network={{.Network}}{{end}}">Change host</a><a class="button"
+                    href="/clusters?host={{.Host}}&amp;step=configure{{if .Network}}&amp;network={{.Network}}{{end}}">Configure cluster</a></div>{{else if eq .Step
             "inventory"}}<article>
                 <h2>Discovered clusters</h2>{{range .Selected.Clusters}}<section class="inventory-card">
                     <h3>{{.Name}}</h3>
@@ -143,14 +149,17 @@ sudo tunnelbunctl cluster-report
                     clusters.{{else}}No clusters returned by the latest probe. Check any reported error above.{{end}}
                 </p>{{end}}
             </article>
-            <div class="wizard-actions"><a class="button quiet" href="/clusters?host={{.Host}}&amp;step=preflight">Host
-                    checks</a><a class="button" href="/clusters?host={{.Host}}&amp;step=configure">Create cluster</a>
+            <div class="wizard-actions"><a class="button quiet" href="/clusters?host={{.Host}}&amp;step=preflight{{if .Network}}&amp;network={{.Network}}{{end}}">Host
+                    checks</a><a class="button" href="/clusters?host={{.Host}}&amp;step=configure{{if .Network}}&amp;network={{.Network}}{{end}}">Create cluster</a>
             </div>{{else if eq .Step "configure"}}<article>
-                <h2>Create a development cluster</h2>
-                <form method="get" action="/clusters"><input type="hidden" name="host" value="{{.Host}}"><input
+                <h2>Create a standard development cluster</h2>
+                <aside>Running AI models or GPU workloads? <a href="/gpu-setup">Use guided GPU setup instead</a>. It prepares the host and creates a separate GPU-enabled cluster.</aside>
+                {{if .Local}}<p>One machine, no mesh required. Install Docker Engine 28+, k3d v5, kubectl and Python 3 first. <a href="https://k3d.io/stable/" rel="noreferrer">k3d setup guide</a>.</p>{{end}}
+                <p>Start with the suggested name and configuration. A single-server cluster can run applications without additional workers.</p>
+                <form method="get" action="/clusters">{{if .Network}}<input type="hidden" name="network" value="{{.Network}}">{{end}}<input type="hidden" name="host" value="{{.Host}}"><input
                         type="hidden" name="generate" value="1">
                     <div class="form-grid"><label>Cluster name<input name="name" value="{{.Name}}" required
-                                maxlength="32"></label><label>API port<input name="port" type="number" min="1024"
+                                maxlength="32"></label></div><details><summary>Advanced cluster settings</summary><div class="form-grid"><label>API port<input name="port" type="number" min="1024"
                                 max="65535" value="{{.Port}}" required></label><label>Control-plane containers<select
                                 name="servers">
                                 <option value="1" {{if eq .Servers "1" }}selected{{end}}>1 server</option>
@@ -160,7 +169,8 @@ sudo tunnelbunctl cluster-report
                                 required></label><label>Service CIDR<input name="services" value="{{.Services}}"
                                 required></label><label>Docker node subnet<input name="docker" value="{{.Docker}}"
                                 required></label></div>
-                    <details {{if .OIDCClient}}open{{end}}>
+                    <p>API port is your local Kubernetes management port, not an application port. Pod and Service CIDRs are private internal networks; leave them as suggested unless they conflict. Workers add containers on this machine, not additional physical hosts.</p></details>
+                    {{if not .Local}}<details {{if .OIDCClient}}open{{end}}>
                         <summary>Optional · Kubernetes identity (OIDC)</summary>
                         <p>Use a registered public PKCE client from <a href="/identity?tab=clients">Identity &amp;
                                 access</a>. Register the loopback redirect used by your chosen kubectl login plugin.
@@ -177,16 +187,16 @@ sudo tunnelbunctl cluster-report
                             alias and mounts the public CA read-only. Verify the containers can reach the issuer; if UFW
                             is active, allow only the selected Docker subnet to reach controller HTTPS. The alias must
                             be updated if the address changes.</p>
-                    </details>
+                    </details>{{end}}
                     <p class="muted">Suggestions avoid known mesh, LAN and reported host/Docker prefixes. The host
                         script rechecks actual routes immediately before creation.</p>
                     <div class="actions"><button>Generate setup</button><a class="button quiet"
-                            href="/clusters?host={{.Host}}&amp;suggest=1">Suggest available CIDRs</a>{{if
+                            href="/clusters?host={{.Host}}&amp;suggest=1{{if .Network}}&amp;network={{.Network}}{{end}}">Suggest available CIDRs</a>{{if
                         .Script}}<button class="quiet" name="download" value="1">Download script</button>{{end}}</div>
                 </form>
             </article>{{else if eq .Step "apply"}}<article>
                 <h2>Install your cluster</h2>
-                <p>Private API endpoint: <code>{{.Address}}</code></p>
+                <p>{{if .Local}}Local{{else}}Private mesh{{end}} API endpoint: <code>{{.Address}}</code></p>
                 <div class="actions"><a class="button" href="{{.ScriptURL}}">Download setup script</a></div>
                 <p>On the selected Linux host, run the downloaded file as your normal Docker-enabled user. Adjust the
                     path if your browser saves it elsewhere.</p>
@@ -197,11 +207,10 @@ sudo tunnelbunctl cluster-report
                         your terminal open on errors.</p><textarea class="command" rows="12" readonly spellcheck="false"
                         aria-label="Complete cluster setup script">{{.Script}}</textarea>
                 </details>
-                <p>The script verifies dependencies, host identity/address, CIDRs and port availability. It does not
-                    modify your default kubeconfig. Upgrade your agent first. If UFW is active, permit the selected API
-                    port only on the mesh interface.</p>
-                <pre>sudo ufw allow in on bun0 to any port {{.Port}} proto tcp</pre>
-                <details>
+                <p>The script verifies dependencies, CIDRs and port availability. It writes a private, separate kubeconfig and prints the exact connector setup commands. It does not modify your default kubeconfig.</p>
+                {{if not .Local}}<p>Upgrade your mesh agent first. If UFW is active, permit the API port only on the mesh interface.</p><pre>sudo ufw allow in on bun0 to any port {{.Port}} proto tcp</pre>{{end}}
+                <article class="panel"><h3>Next: connect applications</h3><p>Once cluster creation succeeds, register a connection and use its guided local assistant. Start the assistant with the kubeconfig selected by the cluster setup script. The Applications catalogue works without mesh access.</p><a class="button" href="/applications?cluster={{.Name}}&amp;new=1#connect-cluster">Connect {{.Name}} to Applications</a></article>
+                {{if not .Local}}<details>
                     <summary>Verify and inspect workloads</summary>
                     <pre>{{.Inspect}}</pre>
                 </details>
@@ -222,13 +231,12 @@ sudo tunnelbunctl cluster-report
                     <p>See <a href="https://kubernetes.io/docs/reference/access-authn-authz/authentication/"
                             rel="noreferrer">Kubernetes OIDC authentication</a>. Keep a recovery admin kubeconfig
                         locally.</p>
-                </details>
+                </details>{{end}}
             </article>
-            <div class="wizard-actions"><a class="button quiet" href="{{.ConfigureURL}}">Edit configuration</a><a
-                    class="button" href="/clusters?host={{.Host}}&amp;step=inventory">View inventory</a></div>{{end}}
+            <div class="wizard-actions"><a class="button quiet" href="{{.ConfigureURL}}">Edit configuration</a>{{if not .Local}}<a class="button" href="/clusters?host={{.Host}}&amp;step=inventory{{if .Network}}&amp;network={{.Network}}{{end}}">View inventory</a>{{end}}</div>{{end}}
         </div>
         <aside class="wizard-summary">
-            <h3>Cluster host</h3>{{if .SelectedHost.ID}}<dl>
+            <h3>Cluster host</h3>{{if .Local}}<p>Local Linux machine · loopback API. No mesh connection required.</p>{{else if .SelectedHost.ID}}<dl>
                 <dt>Host</dt>
                 <dd>{{.SelectedHost.Label}}</dd>
                 <dt>Overlay address</dt>
@@ -238,14 +246,14 @@ sudo tunnelbunctl cluster-report
                 <dt>Inventory</dt>
                 <dd>{{if .Selected.Observed.IsZero}}Not reported{{else}}{{len .Selected.Clusters}} cluster(s){{end}}
                 </dd>
-            </dl><a href="/clusters?host={{.Host}}&amp;step=inventory">View inventory</a>{{else}}<p>Choose an enrolled
+            </dl><a href="/clusters?host={{.Host}}&amp;step=inventory{{if .Network}}&amp;network={{.Network}}{{end}}">View inventory</a>{{else}}<p>Choose an enrolled
                 Linux host. Docker and kubeconfig remain on that machine.</p>{{end}}
         </aside>
     </div>
 </section>
 <details class="panel">
     <summary>Network boundaries</summary>
-    <p>Single-host k3d development clusters have a loopback API and a TLS-passthrough mesh-only proxy. This is not
+    <p>Single-host k3d development clusters have a loopback API. The mesh-only proxy is optional. This is not
         multi-host K3s, a pod CIDR advertisement or automatic workload ingress. For private service access, use an
         authenticated remote kubectl client and <code>kubectl port-forward</code>; it binds to loopback by default. Do
         not publish cluster-admin credentials or broad LAN ports.</p>

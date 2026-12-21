@@ -7,7 +7,7 @@
 <nav class="tabs" aria-label="Identity sections"><a href="/identity?tab=users" {{if eq .Tab "users"
         }}aria-current="page" {{end}}>Users</a><a href="/identity?tab=groups" {{if eq .Tab "groups"
         }}aria-current="page" {{end}}>Groups</a><a href="/identity?tab=clients" {{if eq .Tab "clients"
-        }}aria-current="page" {{end}}>Applications</a><a href="/identity?tab=ldap" {{if eq .Tab "ldap"
+        }}aria-current="page" {{end}}>Sign-in applications (OIDC)</a><a href="/identity?tab=ldap" {{if eq .Tab "ldap"
         }}aria-current="page" {{end}}>LDAP import</a><a href="/identity?tab=audit" {{if eq .Tab "audit"
         }}aria-current="page" {{end}}>Identity audit</a></nav>{{if .Message}}<aside role="status">{{.Message}}</aside>
 {{end}}{{if .Secret}}<aside>
@@ -21,6 +21,7 @@
         <h3>{{.Username}}</h3>
         <p class="muted">Subject: <code>{{.ID}}</code><br>{{if eq .Source "local"}}Local account{{else}}LDAP
             import{{end}}<br>{{if .HasPassword}}Password set{{else}}No local password — sign-in unavailable{{end}}</p>
+        {{if and .HasPassword (not .Disabled)}}<p><a class="button quiet" href="/rtc?person={{.Username}}">Message or call user</a></p>{{end}}
         <details>
             <summary>Edit account</summary>
             <form method="post" action="/identity/user-update"><input type="hidden" name="csrf"

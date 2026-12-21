@@ -18,10 +18,11 @@ type rtcMember struct {
 	Seen          time.Time
 }
 type rtcRoom struct {
-	ID, Network   string
-	Created       time.Time
-	A, B          rtcMember
-	Offer, Answer string
+	ID, Network, Mode                       string
+	SourceDevice, TargetDevice, TargetOwner string
+	Created                                 time.Time
+	A, B                                    rtcMember
+	Offer, Answer                           string
 }
 type rtcStore struct {
 	mu    sync.Mutex
@@ -32,6 +33,14 @@ type rtcView struct {
 	Networks                          []core.Network
 	RoomID, Network, Invite, Selected string
 	TURNEndpoint                      string
+	Device, Mode, PeerName            string
+	MyDevices, Directory              []rtcDevice
+	Messages                          []core.InboxMessage
+	Invitations                       []rtcInvitation
+	InboxEnabled, PushEnabled         bool
+	PushKey                           string
+	Contact                           rtcDevice
+	Person                            string
 }
 
 const (
@@ -45,6 +54,14 @@ const rtcDenied = "Your account does not have access to this room's network. Ask
 func (s *Server) rtcRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /rtc", s.rtcHome)
 	m.HandleFunc("POST /rtc", s.rtcCreate)
+	m.HandleFunc("POST /rtc-devices/{action}", s.rtcDeviceForm)
+	m.HandleFunc("GET /api/v1/nodes/{id}/inbox", s.nodeInbox)
+	m.HandleFunc("POST /api/v1/nodes/{id}/inbox", s.nodeInbox)
+	m.HandleFunc("GET /rtc-directory.js", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := assets.ReadFile("web/rtc-directory.js")
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Write(b)
+	})
 	m.HandleFunc("GET /rtc/{id}", s.rtcPage)
 	m.HandleFunc("POST /rtc/{id}/signal", s.rtcSignal)
 	m.HandleFunc("GET /rtc-client.js", func(w http.ResponseWriter, r *http.Request) {
@@ -54,9 +71,11 @@ func (s *Server) rtcRoutes(m *http.ServeMux) {
 	})
 }
 func (s *Server) rtcHome(w http.ResponseWriter, r *http.Request) {
+	s.accessMu.RLock()
+	defer s.accessMu.RUnlock()
 	_, u, ok := s.idp.Auth(r)
 	if !ok {
-		http.Redirect(w, r, "/login?request=tunnelbun-rtc", 303)
+		s.signIn(w, r)
 		return
 	}
 	v := rtcView{Layout: s.layout(r, "Private communications", "rtc"), TURNEndpoint: s.turnEndpoint()}
@@ -71,6 +90,44 @@ func (s *Server) rtcHome(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("network") != "" && v.Selected == "" {
 		fail(w, 404)
 		return
+	}
+	// Administrative shortcuts are never a non-admin lookup endpoint.
+	if contact, person := r.URL.Query().Get("contact"), r.URL.Query().Get("person"); contact != "" || person != "" {
+		if !u.Admin() || (contact != "" && person != "") {
+			s.forbidden(w, r)
+			return
+		}
+		if contact != "" {
+			n := s.store.Snapshot().Nodes[contact]
+			if n.ID == "" || !s.rtcDeviceAvailable(n) {
+				fail(w, 404)
+				return
+			}
+			v.Contact = rtcDevice{ID: n.ID, Name: n.Name, Network: n.Network, Owner: n.Owner}
+			v.Selected = n.Network
+		} else {
+			target, ok := s.idp.Store.User(person)
+			if !ok || !target.CanLogin() {
+				fail(w, 404)
+				return
+			}
+			v.Person = target.Username
+		}
+	}
+	if err := s.rtcDeviceDirectory(&v, r, u); err != nil {
+		if err == core.ErrDenied {
+			s.forbidden(w, r)
+		} else {
+			fail(w, 503)
+		}
+		return
+	}
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; manifest-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+	if v.Device != "" {
+		if r.URL.Query().Get("sent") == "1" {
+			v.Notice = "Message queued for the recipient."
+		}
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 	}
 	renderHTML(w, "rtc.html", v, 200)
 }
@@ -87,7 +144,7 @@ func (s *Server) rtcPrune(now time.Time) {
 		if !v.A.Seen.IsZero() && !v.B.Seen.IsZero() {
 			idle = rtcConnectedIdle
 		}
-		if now.Sub(v.Created) > rtcLifetime || (!v.A.Seen.IsZero() && now.Sub(v.A.Seen) > idle) || (!v.B.Seen.IsZero() && now.Sub(v.B.Seen) > idle) {
+		if (v.A.Seen.IsZero() && now.Sub(v.Created) > rtcWaitingIdle) || now.Sub(v.Created) > rtcLifetime || (!v.A.Seen.IsZero() && now.Sub(v.A.Seen) > idle) || (!v.B.Seen.IsZero() && now.Sub(v.B.Seen) > idle) {
 			delete(s.rtc.rooms, id)
 		}
 	}
@@ -96,15 +153,44 @@ func rtcIdentity(sess identity.Session) rtcMember {
 	return rtcMember{User: sess.Username, Session: core.Hash(sess.CSRF), Version: sess.Version}
 }
 func (s *Server) rtcCreate(w http.ResponseWriter, r *http.Request) {
-	sess, u, ok := s.idp.Auth(r)
-	if !ok || r.ParseForm() != nil || r.PostForm.Get("csrf") != sess.CSRF {
-		fail(w, 403)
+	s.accessMu.RLock()
+	defer s.accessMu.RUnlock()
+	sess, u, ok := s.userPost(w, r)
+	if !ok {
 		return
 	}
 	n := r.PostForm.Get("network")
 	if !s.networkExists(n) || !allowed(u, n) {
-		fail(w, 403)
+		s.forbidden(w, r)
 		return
+	}
+	var source, target, owner string
+	mode := r.PostForm.Get("mode")
+	if mode == "" {
+		mode = "chat"
+	}
+	if mode != "chat" && mode != "voice" && mode != "video" {
+		fail(w, 400)
+		return
+	}
+	if r.PostForm.Get("target") != "" || r.PostForm.Get("recipient") != "" || r.PostForm.Get("recipient_device") != "" || r.PostForm.Get("device") != "" {
+		if !s.allowRateRequest("rtc:"+u.Username, 30) {
+			w.Header().Set("Retry-After", "60")
+			fail(w, 429)
+			return
+		}
+		d := s.store.Snapshot()
+		me, ok := ownedRTCDevice(d, u, r.PostForm.Get("device"))
+		if !ok || me.Network != n {
+			s.forbidden(w, r)
+			return
+		}
+		to, exists := s.rtcRecipient(d, u, me, r.PostForm)
+		if !exists {
+			s.rtcRecipientUnavailable(w, r)
+			return
+		}
+		source, target, owner = me.ID, to.ID, to.Owner
 	}
 	id, e := core.Secret()
 	if e != nil {
@@ -127,7 +213,10 @@ func (s *Server) rtcCreate(w http.ResponseWriter, r *http.Request) {
 	if s.rtc.rooms == nil {
 		s.rtc.rooms = map[string]*rtcRoom{}
 	}
-	s.rtc.rooms[id] = &rtcRoom{ID: id, Network: n, Created: time.Now(), A: rtcIdentity(sess)}
+	s.rtc.rooms[id] = &rtcRoom{ID: id, Network: n, Created: time.Now(), A: rtcIdentity(sess), SourceDevice: source, TargetDevice: target, TargetOwner: owner, Mode: mode}
+	if target != "" {
+		s.queuePush(target)
+	}
 	http.Redirect(w, r, "/rtc/"+id, 303)
 }
 func (s *Server) rtcProblem(w http.ResponseWriter, r *http.Request, message string, status int) {
@@ -136,6 +225,8 @@ func (s *Server) rtcProblem(w http.ResponseWriter, r *http.Request, message stri
 	renderHTML(w, "rtc-error.html", l, status)
 }
 func (s *Server) rtcPage(w http.ResponseWriter, r *http.Request) {
+	s.accessMu.RLock()
+	defer s.accessMu.RUnlock()
 	id := r.PathValue("id")
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(id)
 	if err != nil || len(raw) != 32 || len(id) != 43 {
@@ -150,9 +241,28 @@ func (s *Server) rtcPage(w http.ResponseWriter, r *http.Request) {
 	s.rtc.mu.Lock()
 	s.rtcPrune(time.Now())
 	v := s.rtc.rooms[r.PathValue("id")]
-	n := ""
+	n, mode, peer := "", "", ""
 	if v != nil {
-		n = v.Network
+		n, mode = v.Network, v.Mode
+		if v.TargetOwner != "" && u.Username != v.TargetOwner && u.Username != v.A.User {
+			s.rtc.mu.Unlock()
+			s.rtcProblem(w, r, rtcDenied, 403)
+			return
+		}
+		if v.TargetOwner != "" {
+			d := s.store.Snapshot()
+			from, to := d.Nodes[v.SourceDevice], d.Nodes[v.TargetDevice]
+			if from.Network != n || to.Network != n || from.Owner != v.A.User || to.Owner != v.TargetOwner || !s.rtcDeviceAvailable(from) || !s.rtcDeviceAvailable(to) || !s.rtcMemberValid(v.A, n) || !s.rtcMemberValid(v.B, n) {
+				delete(s.rtc.rooms, id)
+				s.rtc.mu.Unlock()
+				s.rtcProblem(w, r, rtcMissing, 404)
+				return
+			}
+			peer = v.A.User
+			if u.Username == v.A.User {
+				peer = v.TargetOwner
+			}
+		}
 	}
 	s.rtc.mu.Unlock()
 	if n == "" || !s.networkExists(n) {
@@ -165,7 +275,7 @@ func (s *Server) rtcPage(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; media-src 'self' blob:; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 	w.Header().Set("Permissions-Policy", "camera=(self), microphone=(self)")
-	renderHTML(w, "rtc.html", rtcView{Layout: s.layout(r, "Private room", "rtc"), RoomID: id, Network: n, Invite: s.idp.Issuer + "/rtc/" + id, TURNEndpoint: s.turnEndpoint()}, 200)
+	renderHTML(w, "rtc.html", rtcView{Layout: s.layout(r, "Private room", "rtc"), RoomID: id, Network: n, Mode: mode, PeerName: peer, Invite: s.idp.Issuer + "/rtc/" + id, TURNEndpoint: s.turnEndpoint()}, 200)
 }
 
 type rtcInput struct{ CSRF, Action, SDP string }
@@ -182,6 +292,8 @@ func (s *Server) turnEndpoint() string {
 }
 
 func (s *Server) rtcSignal(w http.ResponseWriter, r *http.Request) {
+	s.accessMu.RLock()
+	defer s.accessMu.RUnlock()
 	sess, u, ok := s.idp.Auth(r)
 	var in rtcInput
 	if !ok {
@@ -219,6 +331,19 @@ func (s *Server) rtcSignal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	me := rtcIdentity(sess)
+	if room.TargetDevice != "" {
+		d := s.store.Snapshot()
+		from, to := d.Nodes[room.SourceDevice], d.Nodes[room.TargetDevice]
+		if from.Network != room.Network || to.Network != room.Network || from.Owner != room.A.User || to.Owner != room.TargetOwner || !s.rtcDeviceAvailable(from) || !s.rtcDeviceAvailable(to) {
+			delete(s.rtc.rooms, room.ID)
+			fail(w, 410)
+			return
+		}
+		if me.Session != room.A.Session && u.Username != room.TargetOwner {
+			fail(w, 403)
+			return
+		}
+	}
 	role := ""
 	var member *rtcMember
 	var peer rtcMember

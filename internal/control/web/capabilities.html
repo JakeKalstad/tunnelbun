@@ -63,9 +63,9 @@
                 relay-only mode on two devices.</p><a class="button" href="/relay?step=verify">Relay
                 verification</a>{{end}}
             {{else if .Network.ID}}{{if eq .Stage "configure"}}<p>Select an enrolled Linux cluster host and check its
-                prerequisites.</p><a class="button" href="/clusters">Choose host</a>{{else if eq .Stage "apply"}}<p>
+                prerequisites.</p><a class="button" href="/clusters?network={{.Network.ID}}">Choose host</a>{{else if eq .Stage "apply"}}<p>
                 Generate a cluster provisioning script and execute it locally on the chosen host. No Docker socket is
-                exposed to the controller.</p><a class="button" href="/clusters">Cluster wizard</a>{{else}}<p>Refresh
+                exposed to the controller.</p><a class="button" href="/clusters?network={{.Network.ID}}">Cluster wizard</a>{{else}}<p>Refresh
                 the local inventory and check node and workload readiness.</p>
             <pre>make cluster-report</pre><a class="button" href="{{.Selected.URL}}">Host inventory</a>{{end}}{{end}}
             <div class="wizard-actions">{{range .Steps}}{{if not .Current}}<a class="button quiet"

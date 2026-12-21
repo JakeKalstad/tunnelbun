@@ -5,6 +5,8 @@ import "net/http"
 type docTopic struct{ ID, Title, Summary string }
 
 var topics = []docTopic{
+	{"remote-access", "Remote access", "Connect to private SSH, RDP, VNC and HTTPS services from enrolled devices."},
+	{"operations", "Operational runbooks", "Diagnose outages, revoke compromised credentials and perform recovery drills."},
 	{"agents", "Managed execution hosts", "Register hosts and control locally approved agent workloads."},
 	{"start", "Quick start", "Build, bootstrap and connect your first device."},
 	{"local", "Local HTTPS and discovery", "Connect on the LAN using mDNS, private TLS certificates and local IPs."},

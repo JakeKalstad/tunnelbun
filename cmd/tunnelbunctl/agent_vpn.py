@@ -167,12 +167,12 @@ def create_namespace(ns, root, raw, policy=None):
         run('ip','link','set',temp,'netns',ns)
         run('ip','-n',ns,'link','set',temp,'name','wg0')
         run('ip','netns','exec',ns,'wg','setconf','wg0','/dev/stdin',input=conf.encode())
+        if policy is not None: install_policy(ns, policy, routes, dns)
         run('ip','-n',ns,'link','set','lo','up')
         for a in addresses: run('ip','-n',ns,'addr','add',str(a),'dev','wg0')
         run('ip','-n',ns,'link','set','wg0','up')
         for n in routes: run('ip','-n',ns,'route','replace',str(n),'dev','wg0')
         validate_topology(ns)
-        if policy is not None: install_policy(ns, policy, routes, dns)
     except BaseException:
         subprocess.run(['ip','link','del',temp],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         if created: subprocess.run(['ip','netns','del',ns])
@@ -196,7 +196,7 @@ def main(argv):
         print(json.dumps(gpu_inventory(),indent=2)); return
     if argv==['capabilities']:
         return managed_capabilities()
-    if argv and argv[0] in ('deploy','start','stop','logs','destroy','_restore','_down','_worker','_verify-quota','managed-status','zdr-status','_zdr-status','rotate-credential','restart'):
+    if argv and argv[0] in ('deploy','start','stop','logs','destroy','_restore','_down','_worker','_verify-quota','_verify-network','managed-status','zdr-status','_zdr-status','rotate-credential','restart'):
         return managed(argv)
     if len(argv)<2 or argv[0] not in ('create','run','status','remove') or not re.fullmatch(r'[a-z][a-z0-9-]{0,31}',argv[1]):
         raise ValueError('Usage: sudo tunnelbunctl agent-vpn create NAME [PROFILE] | run NAME -- COMMAND | status NAME | remove NAME')
@@ -787,6 +787,7 @@ Type=simple
 DynamicUser=yes
 User={account}
 {supplemental}{home_config}{loads}NetworkNamespacePath=/run/netns/{ns}
+ExecStartPre=+/usr/local/bin/tunnelbunctl agent-vpn _verify-network {name}
 ExecStart=/usr/local/bin/tunnelbunctl agent-vpn _worker {name}
 Restart=on-failure
 RestartSec=10s
@@ -997,6 +998,18 @@ def managed(argv):
             if run('ip','netns','pids',ns,stdout=subprocess.PIPE).stdout.strip(): raise ValueError('Namespace still has running processes; stop the workload first')
             run('ip','netns','del',ns)
         if root.exists(): private_directory(root); shutil.rmtree(root)
+    if action=='_verify-network':
+        if args: raise ValueError('Unexpected arguments')
+        private_directory(state)
+        if (state/'retiring').exists(): raise ValueError('Workload is being retired')
+        validate_topology(ns)
+        # Reapply atomically on every worker restart, including after a failed
+        # execution. A missing nftables table must never permit worker startup.
+        saved=json.loads((state/'policy.json').read_text())
+        _,routes,dns,_=profile((state/'profile.conf').read_text())
+        rules=policy_rules(saved,routes,dns)
+        run('ip','netns','exec',ns,'nft','-f','-',input=('add table inet tunnelbun_agent\ndelete table inet tunnelbun_agent\n'+rules).encode())
+        return
     if action=='_verify-quota':
         if args: raise ValueError('Unexpected arguments')
         private_directory(state)

@@ -17,6 +17,7 @@ import (
 	"tunnelbun/internal/buildinfo"
 	"tunnelbun/internal/core"
 	"tunnelbun/internal/identity"
+	"tunnelbun/internal/mobilepush"
 	"tunnelbun/internal/persistence"
 	"tunnelbun/internal/rtcice"
 )
@@ -37,6 +38,9 @@ func init() {
 }
 
 type Settings struct {
+	Inbox             core.InboxRepository
+	Push              core.PushRepository
+	PushSender        *mobilepush.Sender
 	ZeroDataRetention bool
 	BaseURL           string
 	AgentDownloadDir  string
@@ -50,6 +54,9 @@ type Settings struct {
 type Server struct {
 	store           *core.Store
 	rtc             rtcStore
+	apps            appManager
+	rtcPresence     map[string]rtcPresence
+	pushQueue       chan string
 	idp             *identity.Provider
 	secure          bool
 	devices         deviceFlow
@@ -104,7 +111,12 @@ func newServer(ctx context.Context, st *core.Store, c Settings) (http.Handler, e
 	if e != nil {
 		return nil, e
 	}
-	return (&Server{store: st, idp: p, settings: c, secure: strings.HasPrefix(p.Issuer, "https://"), devices: deviceFlow{requests: make(map[string]*deviceRequest)}, signupSlots: make(chan struct{}, 2), automationSlots: make(chan struct{}, 16)}).routes(), nil
+	s := &Server{store: st, idp: p, settings: c, secure: strings.HasPrefix(p.Issuer, "https://"), devices: deviceFlow{requests: make(map[string]*deviceRequest)}, signupSlots: make(chan struct{}, 2), automationSlots: make(chan struct{}, 16)}
+	if s.pushEnabled() {
+		s.pushQueue = make(chan string, 128)
+		go s.pushLoop(ctx)
+	}
+	return s.routes(), nil
 }
 func (s *Server) routes() http.Handler {
 	m := http.NewServeMux()
@@ -134,12 +146,18 @@ func (s *Server) routes() http.Handler {
 	s.connectRoutes(m)
 	s.onboardingRoutes(m)
 	s.rtcRoutes(m)
+	s.pushRoutes(m)
 	s.clusterRoutes(m)
+	s.applicationRoutes(m)
 	s.automationRoutes(m)
 	s.operationRoutes(m)
 	s.accessRoutes(m)
+	m.HandleFunc("GET /remote-access", s.remoteAccess)
+	m.HandleFunc("POST /remote-access", s.remoteAccess)
+	m.HandleFunc("GET /operations", s.opsPage)
 	m.HandleFunc("GET /privacy", s.privacyPage)
 	m.HandleFunc("GET /quickstart-ai", s.aiQuickstart)
+	m.HandleFunc("POST /quickstart-ai/confirm", s.aiConfirm)
 	m.HandleFunc("GET /agents", s.executionPage)
 	m.HandleFunc("POST /agents", s.executionAction)
 	m.HandleFunc("POST /api/v1/execution-hosts/{id}/poll", s.executionPoll)
@@ -163,7 +181,7 @@ func (s *Server) routes() http.Handler {
 	m.HandleFunc("GET /brand/{file}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("file")
 		switch name {
-		case "bun-icon.svg", "bun-hello.svg", "bun-agent.svg", "favicon.svg":
+		case "bun-icon.svg", "bun-hello.svg", "bun-agent.svg", "favicon.svg", "bun-192.png", "bun-512.png":
 		default:
 			http.NotFound(w, r)
 			return
@@ -173,7 +191,11 @@ func (s *Server) routes() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		w.Header().Set("Content-Type", "image/svg+xml")
+		if strings.HasSuffix(name, ".png") {
+			w.Header().Set("Content-Type", "image/png")
+		} else {
+			w.Header().Set("Content-Type", "image/svg+xml")
+		}
 		w.Header().Set("Cache-Control", "public, no-cache")
 		w.Header().Set("ETag", `"`+core.Hash(string(b))+`"`)
 		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(b))
@@ -201,6 +223,9 @@ func (s *Server) routes() http.Handler {
 		if r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/api/v1/execution-hosts/") && strings.HasSuffix(r.URL.Path, "/poll") {
 			limit = 64 << 10
 		}
+		if r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/api/v1/cluster-connectors/") {
+			limit = 64 << 10
+		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		m.ServeHTTP(w, r)
 	})
@@ -210,9 +235,8 @@ func (s *Server) auth(r *http.Request) (identity.Session, bool) {
 	return v, ok && u.Admin()
 }
 func (s *Server) post(w http.ResponseWriter, r *http.Request) (identity.Session, bool) {
-	v, ok := s.auth(r)
-	if !ok || r.ParseForm() != nil || r.PostForm.Get("csrf") != v.CSRF {
-		fail(w, 403)
+	v, ok := s.requireAdmin(w, r)
+	if !ok || !s.validBrowserForm(w, r, v) {
 		return identity.Session{}, false
 	}
 	return v, true
@@ -254,9 +278,10 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request) {
 	renderHTML(w, "index.html", p, 200)
 }
 func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {
-	v, u, ok := s.idp.Auth(r)
-	if !ok || r.ParseForm() != nil || r.PostForm.Get("csrf") != v.CSRF {
-		fail(w, 403)
+	s.accessMu.Lock()
+	defer s.accessMu.Unlock()
+	v, u, ok := s.userPost(w, r)
+	if !ok {
 		return
 	}
 	id := r.PathValue("id")
@@ -276,9 +301,7 @@ func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, dest+"?saved=revoke", 303)
 }
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
-	v, _, ok := s.idp.Auth(r)
-	if !ok || r.ParseForm() != nil || r.PostForm.Get("csrf") != v.CSRF {
-		fail(w, 403)
+	if _, _, ok := s.userPost(w, r); !ok {
 		return
 	}
 	s.idp.Logout(w, r)
@@ -358,9 +381,12 @@ func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 	}
 	v.ZeroDataRetention = s.settings.ZeroDataRetention
 	v.ControllerVersion = buildinfo.String()
+	if v.Gateway && v.GatewayDNS {
+		v.ApplicationDNS = s.applicationDNS(v.Network)
+	}
 	writeJSON(w, v)
 }
 
 func (s *Server) reconcileAccess() error {
-	return s.store.ReconcileAccess(func(owner, network string) bool { u, ok := s.idp.Store.User(owner); return ok && allowed(u, network) })
+	return s.store.ReconcileAccessVersioned(s.idp.Store.AccessRevision, func(owner, network string) bool { u, ok := s.idp.Store.User(owner); return ok && allowed(u, network) })
 }

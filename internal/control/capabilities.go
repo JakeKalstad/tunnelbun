@@ -127,12 +127,7 @@ func (s *Server) capabilities(r *http.Request, d core.Data) capabilitiesView {
 }
 func (s *Server) capabilitiesPage(w http.ResponseWriter, r *http.Request) {
 	l := s.layout(r, "Gateway capabilities", "capabilities")
-	if l.User == "" {
-		http.Redirect(w, r, "/login", 303)
-		return
-	}
-	if !l.Admin {
-		fail(w, 403)
+	if _, ok := s.requireAdmin(w, r); !ok {
 		return
 	}
 	v := s.capabilities(r, s.store.Snapshot())

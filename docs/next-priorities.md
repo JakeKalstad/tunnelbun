@@ -45,3 +45,25 @@ See [p0-confinement.md](p0-confinement.md). Independent read-only service identi
 ## Managed confinement and GPU checkpoint
 
 See [p0-confinement.md](p0-confinement.md) and [managed-gpu.md](managed-gpu.md). The current implementation supersedes the earlier CPU-only and socket/quotas-outstanding descriptions above. Exclusive managed GPU reservations, actual device opens, bounded scratch/SHM, actual cgroup and namespace verification, strict/ABI-9 private IPC, opt-in verified systemd-258 project quotas, and retirement guards are implemented. Hardware, systemd, project quota and model runtime validation remain live release gates. This is not hostile-tenant or hard VRAM isolation.
+
+## Kubernetes application mesh checkpoint
+
+See [cluster-applications.md](cluster-applications.md). The application catalogue now supports opt-in private IPv4 TCP publications from an enrolled Linux connector, explicit device grants intersected with restricted-network rules, automatically renewed short-lived leases, and network-scoped application DNS via the existing gateway resolver. The application remains a ClusterIP Service; Kubernetes access is through a scoped, local port-forward. No persistence migration is required. Publication intent is volatile by design; the dashboard requires re-publication on controller restart.
+
+Remaining: live kind/Minikube plus WireGuard/DNS tests, declarative and durable application reconciliation with rollout history, in-cluster application-to-application ingress/egress policies, automated connector credential renewal with separate authority, and integration of the existing Pipkin/vLLM/Hugging Face and strict AI-retention workflows into this application catalogue. Generic applications and their network publications are not asserted to meet ZDR.
+
+### Cluster onboarding and application catalogue checkpoint
+
+Local loopback-only k3d setup, dedicated connector commands, contextual diagnostics, Docker Hub repository/tag discovery, expanded application presets and create-only generated database credentials are implemented. Remaining live verification: fresh k3d/kind/Minikube installation, registry connectivity, real image rollouts and PVC provisioning, permissions and token expiry, and optional mesh publication. Generic workloads remain standard-retention.
+
+### Guided private AI deployment checkpoint
+
+Implemented: connected cluster selection, suggested models and public Hugging Face search, immutable model resolution, operator-curated image catalogue and public registry digest resolution, resource estimates, actual GPU scheduling/CUDA/VRAM probe, fresh restricted namespace/PVC bootstrap, status and bounded scoped stop/resume controls, local fallback commands. Remaining live verification: actual public registry and Hub access, reviewed Pipkin/vLLM image compatibility, GPU nodes/CNI and ZDR drill. Initial provisioning is intentionally local with the operator kubeconfig; no controller cluster-admin access. Direct remote namespace creation and automatic model fit optimization are not implemented.
+
+## Enterprise hardening checkpoint 01
+
+See [enterprise-hardening-01.md](enterprise-hardening-01.md) for the kernel-expiring
+polling-agent lease, managed-worker network startup revalidation, atomic backup
+publication, online PostgreSQL/scheduled snapshots, retention restore checks,
+and identity revocation and MFA recovery lifecycle. Existing deployment
+assumptions and outstanding live release gates are documented there.

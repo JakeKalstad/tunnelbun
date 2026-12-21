@@ -3,9 +3,9 @@ package control
 import (
 	"errors"
 	"log"
-	"tunnelbun/internal/core"
 	"net/http"
 	"strings"
+	"tunnelbun/internal/core"
 )
 
 func (s *Server) networkAction(w http.ResponseWriter, r *http.Request) {

@@ -26,17 +26,36 @@ type aiView struct {
 	Networks                                                                                                                             []core.Network
 	Nodes                                                                                                                                []core.Node
 	Network, Target, Model, Revision, Name, GPU, Memory, ContextLength, Retention, ModelDevice, Client, Image, PipkinImage, Context, PVC string
-	Ready, Plan, ZDR                                                                                                                     bool
+	Ready, Plan, ZDR, Provision                                                                                                          bool
+	ExpectedAPI, ConnectorNS                                                                                                             string
+	StorageGiB, MinVRAM                                                                                                                  int
 	Script, PipkinConfig, ClientURL, PipkinScript, PipkinRevision, VLLMVersion, IPC                                                      string
 }
 
 func (s *Server) aiQuickstart(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.auth(r); !ok {
-		fail(w, 403)
+	if _, ok := s.requireAdmin(w, r); !ok {
 		return
 	}
 	q := r.URL.Query()
-	v := aiView{Layout: s.layout(r, "AI quick start", "ai-quickstart"), Network: q.Get("network"), Target: q.Get("target"), Model: q.Get("model"), Revision: q.Get("revision"), Name: q.Get("name"), GPU: q.Get("gpu"), Memory: q.Get("memory"), ContextLength: q.Get("length"), Retention: q.Get("retention"), ModelDevice: q.Get("model_device"), Client: q.Get("client"), Image: q.Get("image"), PipkinImage: q.Get("pipkin_image"), PipkinRevision: q.Get("pipkin_revision"), VLLMVersion: q.Get("vllm_version"), IPC: q.Get("ipc"), Context: q.Get("context"), PVC: q.Get("pvc"), ZDR: s.settings.ZeroDataRetention}
+	// A network or target hint is not an opt-in to the old manual form.
+	// Explicit legacy=1 is required; guided=1 remains compatible with prior links.
+	if q.Get("legacy") != "1" || q.Get("guided") == "1" {
+		s.guidedAI(w, r)
+		return
+	}
+	if q.Get("target") == "cluster-local" && !s.layout(r, "", "").Admin {
+		s.forbidden(w, r)
+		return
+	}
+	v := aiView{Layout: s.layout(r, "Advanced Private AI", "ai-quickstart"), Network: q.Get("network"), Target: q.Get("target"), Model: q.Get("model"), Revision: q.Get("revision"), Name: q.Get("name"), GPU: q.Get("gpu"), Memory: q.Get("memory"), ContextLength: q.Get("length"), Retention: q.Get("retention"), ModelDevice: q.Get("model_device"), Client: q.Get("client"), Image: q.Get("image"), PipkinImage: q.Get("pipkin_image"), PipkinRevision: q.Get("pipkin_revision"), VLLMVersion: q.Get("vllm_version"), IPC: q.Get("ipc"), Context: q.Get("context"), PVC: q.Get("pvc"), ZDR: s.settings.ZeroDataRetention}
+	if v.Target == "cluster-local" {
+		if v.Model == "" {
+			v.Model = "Qwen/Qwen3-0.6B"
+		}
+		if v.PVC == "" {
+			v.PVC = "models"
+		}
+	}
 	if v.Target == "" {
 		v.Target = "network"
 	}
@@ -84,8 +103,8 @@ func (s *Server) aiQuickstart(w http.ResponseWriter, r *http.Request) {
 }
 func (v *aiView) generate(d core.Data) error {
 	v.Script, v.PipkinScript, v.PipkinConfig, v.ClientURL = "", "", "", ""
-	if !core.ValidNetworkID(v.Network) || !labelName.MatchString(v.Name) || !hfRepo.MatchString(v.Model) || !hfRevision.MatchString(v.Revision) {
-		return fmt.Errorf("Choose a network, workload name, Hugging Face repository and exact 40-character model commit")
+	if (v.Target != "cluster-local" && !core.ValidNetworkID(v.Network)) || !labelName.MatchString(v.Name) || !hfRepo.MatchString(v.Model) || !hfRevision.MatchString(v.Revision) {
+		return fmt.Errorf("Choose a workload name, Hugging Face repository and exact 40-character model commit (a network is required for mesh deployments)")
 	}
 	memory, e := strconv.Atoi(v.Memory)
 	length, e2 := strconv.Atoi(v.ContextLength)
@@ -98,7 +117,7 @@ func (v *aiView) generate(d core.Data) error {
 	if v.ZDR && v.Retention != "zdr" {
 		return fmt.Errorf("Controller ZDR is enabled; choose ZDR for this deployment")
 	}
-	if v.Target == "cluster" {
+	if v.Target == "cluster" || v.Target == "cluster-local" {
 		if !imageDigest.MatchString(v.Image) || !imageDigest.MatchString(v.PipkinImage) || !contextName.MatchString(v.Context) || !labelName.MatchString(v.PVC) {
 			return fmt.Errorf("Specify the exact kubectl context, pre-staged model PVC and digest-pinned vLLM and Pipkin images")
 		}
@@ -108,8 +127,16 @@ func (v *aiView) generate(d core.Data) error {
 				prefix = net.Prefix
 			}
 		}
-		if prefix == "" || strings.HasPrefix(v.Name, "kube-") || v.Name == "default" {
+		if v.Target == "cluster-local" {
+			prefix = "127.0.0.0/8"
+		}
+		if prefix == "" || strings.HasPrefix(v.Name, "kube-") || v.Name == "default" || v.Name == "kube-system" || v.Name == "kube-public" || v.Name == "kube-node-lease" {
 			return fmt.Errorf("Choose a dedicated non-system namespace on the selected network")
+		}
+		if v.Provision {
+			if v.StorageGiB < 5 || v.StorageGiB > 500 || v.MinVRAM < 0 || v.MinVRAM > 1024 || v.ExpectedAPI == "" || !appName.MatchString(v.ConnectorNS) || !strings.HasPrefix(v.ConnectorNS, "tb-") {
+				return fmt.Errorf("Invalid storage, GPU estimate or connected API endpoint")
+			}
 		}
 		if v.Retention == "zdr" {
 			v.Script = clusterZDRPlan(*v, memory, length, prefix)
@@ -282,24 +309,98 @@ systemd-run --user --scope --quiet -p MemoryAccounting=yes -p MemorySwapMax=0 \
 
 func clusterStagePlan(v aiView, prefix string) string {
 	// Use explicit context and a new namespace, never mutate existing workloads.
+	bootstrap := ""
+	probe := ""
+	endpointCheck := ""
+	if v.Provision {
+		probe = aiStatusRole(v) + aiGPUPreflight(v)
+		endpointCheck = aiEndpointCheck(v.ExpectedAPI)
+	}
+	if v.Target == "cluster-local" || v.Provision {
+		storage := v.StorageGiB
+		if storage == 0 {
+			storage = 20
+		}
+		bootstrap = fmt.Sprintf(`if ! kubectl --context "$ctx" get nodes -o json | python3 -c '
+import json, sys
+try:
+    nodes=json.load(sys.stdin)["items"]
+    ready=any(int(n["status"].get("allocatable",{}).get("nvidia.com/gpu","0")) > 0 and not n.get("spec",{}).get("unschedulable") and any(c.get("type")=="Ready" and c.get("status")=="True" for c in n["status"].get("conditions",[])) for n in nodes)
+except (ValueError, KeyError, TypeError):
+    ready=False
+sys.exit(0 if ready else 1)
+'; then
+  printf '\nGPU readiness check failed: no ready, uncordoned NVIDIA GPU node could be verified.\n' >&2
+  printf 'Open Tunnelbun > Kubernetes > GPU setup, or run: python3 deploy/gpu-setup.py --context %%s inspect\n' "$ctx" >&2
+  printf 'Install the host runtime/device plugin or create a new GPU cluster. No namespace or model storage was created.\n' >&2
+  exit 1
+fi
+if ! kubectl --context "$ctx" get storageclass -o json | python3 -c '
+import json, sys
+try:
+    found=any(x["metadata"].get("annotations",{}).get("storageclass.kubernetes.io/is-default-class")=="true" for x in json.load(sys.stdin)["items"])
+except (ValueError, KeyError, TypeError):
+    found=False
+sys.exit(0 if found else 1)
+'; then
+  echo 'Storage check failed: configure a default StorageClass before deploying. No namespace was created.' >&2
+  exit 1
+fi
+kubectl --context "$ctx" create namespace "$ns"
+kubectl --context "$ctx" label namespace "$ns" tunnelbun.io/ai-managed=true tunnelbun.io/ai-retention=%s pod-security.kubernetes.io/enforce=restricted
+kubectl --context "$ctx" -n "$ns" create -f - <<'MODEL_PVC'
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: %s}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: %dGi}
+MODEL_PVC
+`, v.Retention, v.PVC, storage)
+	}
 	return fmt.Sprintf(`(
 set -eu
 ctx=%s
 ns=%s
+# A deleted or failed job is terminal, not a reason to wait for an hour.
+wait_ai_job() {
+  job=$1
+  deadline=$(( $(date +%%s) + $2 ))
+  while [ "$(date +%%s)" -lt "$deadline" ]; do
+    state=$(kubectl --context "$ctx" -n "$ns" get job "$job" --request-timeout=10s -o jsonpath='{.metadata.deletionTimestamp}{"|"}{range .status.conditions[?(@.status=="True")]}{.type}{" "}{end}') || return 1
+    case "$state" in
+      '|Complete '*) return 0 ;;
+      '|'*Failed*) return 1 ;;
+      '|'*) ;;
+      *) return 1 ;;
+    esac
+    sleep 2
+  done
+  return 1
+}
 api=$(kubectl --context "$ctx" config view --minify -o jsonpath='{.clusters[0].cluster.server}')
 python3 - "$api" %s <<'CHECK_MESH'
 import ipaddress, sys, urllib.parse
 u=urllib.parse.urlparse(sys.argv[1])
 if u.scheme != 'https' or ipaddress.ip_address(u.hostname) not in ipaddress.ip_network(sys.argv[2]):
-    raise SystemExit('Cluster API must use the selected private mesh address over HTTPS')
+    raise SystemExit('Cluster API must use the selected private address range over HTTPS')
 CHECK_MESH
-kubectl --context "$ctx" get namespace "$ns" >/dev/null
+%sprintf '[1/5] Cluster identity checked; checking GPU and storage prerequisites\n'
+%skubectl --context "$ctx" get namespace "$ns" >/dev/null
 kubectl --context "$ctx" -n "$ns" get pvc %s
+launch_allowed() {
+  stopped=$(kubectl --context "$ctx" get namespace "$ns" --request-timeout=10s -o jsonpath='{.metadata.annotations.tunnelbun\.io/ai-cancelled}') || return 1
+  test -z "$stopped"
+}
+launch_allowed || { echo 'Deployment cancelled; use a new workspace.' >&2; exit 1; }
+%slaunch_allowed || exit 1
 # Refuse replacement of an existing quick-start deployment.
 existing=$(kubectl --context "$ctx" -n "$ns" get deployment tunnelbun-model tunnelbun-pipkin --ignore-not-found -o name)
 test -z "$existing" || { echo 'Existing quick-start deployment; use a separate namespace.' >&2; exit 1; }
 # Stage public model files at the pinned revision in a new PVC subdirectory.
 # This download job needs temporary HTTPS/DNS egress; inference has none.
+echo "[3/5] Downloading the pinned model (may take a while)"
 kubectl --context "$ctx" -n "$ns" create -f - <<'TUNNELBUN_STAGE'
 apiVersion: batch/v1
 kind: Job
@@ -313,6 +414,12 @@ spec:
     spec:
       automountServiceAccountToken: false
       restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
       containers:
       - name: stage
         image: %s
@@ -326,6 +433,8 @@ spec:
           find /models/%s -type f -name '*.safetensors' -print -quit | grep -q .
         env:
         - {name: HF_HUB_DISABLE_TELEMETRY, value: "1"}
+        - {name: HOME, value: "/tmp"}
+        - {name: HF_HOME, value: "/tmp/hf"}
         securityContext:
           allowPrivilegeEscalation: false
           capabilities: {drop: ["ALL"]}
@@ -335,13 +444,27 @@ spec:
       - name: model
         persistentVolumeClaim: {claimName: %s}
 TUNNELBUN_STAGE
-kubectl --context "$ctx" -n "$ns" wait --for=condition=complete job/tunnelbun-model-stage --timeout=60m
-kubectl --context "$ctx" -n "$ns" delete job tunnelbun-model-stage
-`, sh(v.Context), sh(v.Name), sh(prefix), sh(v.PVC), v.Image, v.Name+"-"+v.Revision[:12], v.Name+"-"+v.Revision[:12], v.Model, v.Revision, v.Name+"-"+v.Revision[:12], v.Name+"-"+v.Revision[:12], v.Name+"-"+v.Revision[:12], v.PVC)
+# Keep the completed staging Job as a cancellation fence until activation.
+stage_uid=$(kubectl --context "$ctx" -n "$ns" get job tunnelbun-model-stage -o jsonpath='{.metadata.uid}')
+test -n "$stage_uid"
+if ! launch_allowed; then
+  kubectl --context "$ctx" -n "$ns" delete job tunnelbun-model-stage --cascade=foreground --wait=true --timeout=90s
+  exit 1
+fi
+wait_ai_job tunnelbun-model-stage 3600 || { echo 'Model staging failed, was cancelled, or timed out. Deployment will not start.' >&2; exit 1; }
+stage_active() {
+  launch_allowed || return 1
+  current=$(kubectl --context "$ctx" -n "$ns" get job tunnelbun-model-stage --request-timeout=10s -o jsonpath='{.metadata.uid}{"|"}{.metadata.deletionTimestamp}') || return 1
+  test "$current" = "$stage_uid|"
+}
+stage_active || { echo 'Deployment cancelled before activation.' >&2; exit 1; }
+`, sh(v.Context), sh(v.Name), sh(prefix), endpointCheck, bootstrap, sh(v.PVC), probe, v.Image, v.Name+"-"+v.Revision[:12], v.Name+"-"+v.Revision[:12], v.Model, v.Revision, v.Name+"-"+v.Revision[:12], v.Name+"-"+v.Revision[:12], v.Name+"-"+v.Revision[:12], v.PVC)
 }
 
 func clusterAIPlan(v aiView, memory, length int, prefix string) string {
-	return clusterStagePlan(v, prefix) + fmt.Sprintf(`kubectl --context "$ctx" -n "$ns" apply -f - <<'TUNNELBUN_AI'
+	return clusterStagePlan(v, prefix) + fmt.Sprintf(`echo "[4/5] Starting vLLM and Pipkin"
+stage_active || exit 1
+kubectl --context "$ctx" -n "$ns" apply -f - <<'TUNNELBUN_AI'
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -370,6 +493,12 @@ spec:
       labels: {app: tunnelbun-model}
     spec:
       automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
       containers:
       - name: vllm
         image: %s
@@ -377,6 +506,7 @@ spec:
         args: ["serve", "/models/%s", "--served-model-name", "%s", "--host", "0.0.0.0", "--port", "8000", "--max-model-len", "%d", "--load-format", "safetensors", "--disable-log-requests", "--disable-log-stats"]
         env:
         - {name: HF_HUB_OFFLINE, value: "1"}
+        - {name: HOME, value: "/tmp"}
         - {name: VLLM_NO_USAGE_STATS, value: "1"}
         securityContext:
           allowPrivilegeEscalation: false
@@ -388,9 +518,12 @@ spec:
           periodSeconds: 10
         volumeMounts:
         - {name: model, mountPath: /models, readOnly: true}
+        - {name: shm, mountPath: /dev/shm}
       volumes:
       - name: model
         persistentVolumeClaim: {claimName: %s, readOnly: true}
+      - name: shm
+        emptyDir: {medium: Memory, sizeLimit: "1024Mi"}
 ---
 apiVersion: v1
 kind: Service
@@ -412,19 +545,36 @@ spec:
       labels: {app: tunnelbun-pipkin}
     spec:
       automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
       containers:
       - name: pipkin
         image: %s
+        command: ["pipkin"]
+        args: ["--web", "/workspace"]
         env:
+        - {name: HOME, value: "/tmp"}
         - {name: LISTEN_URL, value: "http://0.0.0.0:8787"}
         - {name: PIPKIN_PROVIDER, value: "vllm"}
         - {name: PIPKIN_BASE_URL, value: "http://tunnelbun-model:8000/v1"}
         - {name: PIPKIN_MODEL, value: "%s"}
         ports:
         - {containerPort: 8787}
+        readinessProbe:
+          tcpSocket: {port: 8787}
+          periodSeconds: 5
         securityContext:
           allowPrivilegeEscalation: false
           capabilities: {drop: ["ALL"]}
+        volumeMounts:
+        - {name: workspace, mountPath: /workspace}
+      volumes:
+      - name: workspace
+        emptyDir: {}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -447,8 +597,15 @@ spec:
     - {protocol: UDP, port: 53}
     - {protocol: TCP, port: 53}
 TUNNELBUN_AI
+if ! stage_active; then
+  echo 'Cancellation detected during activation; stopping deployments.' >&2
+  kubectl --context "$ctx" -n "$ns" scale deployment/tunnelbun-model deployment/tunnelbun-pipkin --replicas=0
+  exit 1
+fi
+kubectl --context "$ctx" -n "$ns" delete job tunnelbun-model-stage --cascade=foreground --wait=true --timeout=90s
 kubectl --context "$ctx" -n "$ns" rollout status deployment/tunnelbun-model --timeout=15m
 kubectl --context "$ctx" -n "$ns" rollout status deployment/tunnelbun-pipkin --timeout=5m
+echo "[5/5] Deployments ready. Open http://127.0.0.1:8787 while this terminal remains open."
 kubectl --context "$ctx" -n "$ns" port-forward --address 127.0.0.1 deployment/tunnelbun-pipkin 8787:8787
 )`, v.Image, v.Name+"-"+v.Revision[:12], v.Model, length, memory, v.PVC, v.PipkinImage, v.Model)
 }

@@ -10,6 +10,7 @@ import subprocess
 import sys
 import urllib.parse
 import urllib.request
+import urllib.error
 from pathlib import Path
 
 CONFIG = Path('/etc/tunnelbun/execution-host.json')
@@ -149,13 +150,29 @@ def reconcile(reports, desired, recheck=None):
         state = observed[name]['state']
         if target == 'running' and state == 'inactive':
             actions.append(('start', name, w['generation']))
-        elif target == 'stopped' and state in ('active', 'activating', 'failed'):
-            actions.append(('stop', name, w['generation']))
+        elif target == 'stopped' and (state in ('active', 'activating', 'failed') or observed[name].get('boot_state') == 'enabled'):
+            actions.append(('disable', name, w['generation']))
     # Validate entire response before doing anything.
     for action, name, generation in actions:
         if recheck is not None and not recheck(name, generation):
             continue
-        subprocess.run([SYSTEMCTL, '--no-block', action, unit(name)], check=True, timeout=10)
+        argv = [SYSTEMCTL, '--no-block', action]
+        if action == 'disable': argv.append('--now')
+        subprocess.run([*argv, unit(name)], check=True, timeout=10)
+
+
+def stop_revoked(names):
+    fd = os.open(BASE / '.lock', os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, 'rb') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        failed = False
+        for name in names:
+            try:
+                subprocess.run([SYSTEMCTL, '--no-block', 'disable', '--now', unit(name)], check=True, timeout=10)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                failed = True
+        if failed:
+            raise ValueError('Unable to disable all approved workloads; retry and inspect systemd')
 
 
 def main():
@@ -175,7 +192,17 @@ def main():
             canonical='GPU-'+uuid[4:].lower() if uuid else ''
             if canonical in metrics:
                 report['gpu_stats'] = metrics[canonical]
-    desired = poll(c, reports)
+    try:
+        desired = poll(c, reports)
+    except urllib.error.HTTPError as exc:
+        if exc.code not in (401, 403):
+            raise
+        # A verified controller denial revokes management authority. Disable
+        # boot activation and queue stop for every locally approved unit.
+        # Ordinary network outages/5xx are not interpreted as revocation.
+        stop_revoked(c['workloads'])
+        print('Execution host credential rejected; approved workloads disabled and stop requested.', file=sys.stderr)
+        return
     if not reports:
         return
     # Serialize against local namespace deployment/removal while submitting fixed jobs.

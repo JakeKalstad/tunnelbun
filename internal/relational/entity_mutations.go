@@ -4,9 +4,9 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"time"
 	"tunnelbun/internal/core"
 	"tunnelbun/internal/identity"
-	"time"
 )
 
 var _ core.DeviceRevocationRepository = (*NetworkRepository)(nil)
@@ -160,4 +160,10 @@ func (r *NetworkRepository) CommitWorkloadInventory(h core.ExecutionHost, next m
 		return nil
 	})
 	return checkCommitOutcome(err, r.onUnknownCommit)
+}
+
+var _ core.AutomationAuditRepository = (*NetworkRepository)(nil)
+
+func (r *NetworkRepository) CommitAutomationAudit(a core.Audit) error {
+	return r.targeted(a, func(context.Context, *Store) error { return nil })
 }

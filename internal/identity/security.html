@@ -79,6 +79,11 @@
                 <p>Replace all existing recovery codes. Any unused previous codes will become invalid.</p>
                 <button name="action" value="rotate">Replace recovery codes</button>
             </div>
+            <div class="security-step">
+                <h3>Revoke account sessions</h3>
+                <p>Sign out all browsers and invalidate human-owned automation keys. Your authenticator remains enabled.</p>
+                <button class="danger" name="action" value="revoke-sessions">Revoke all sessions</button>
+            </div>
             {{if not .Required}}
             <div class="security-step">
                 <h3>Disable authenticator</h3>
@@ -99,6 +104,9 @@
             {{end}}
             {{else}}
             <button name="action" value="begin">Set up authenticator</button>
+            {{if not .Required}}
+            <button class="danger" name="action" value="revoke-sessions">Revoke all sessions and personal automation keys</button>
+            {{end}}
             {{end}}
         </form>
     </article>

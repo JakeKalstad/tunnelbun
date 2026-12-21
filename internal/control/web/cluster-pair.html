@@ -1,0 +1,15 @@
+{{template "head" .Layout}}
+<section class="panel">
+    <h1>Approve local connection</h1>
+    <p>Pair {{.Name}} only if you initiated this request on your management computer.</p>
+    <form method="post" action="/cluster-pair">
+        {{template "csrf" .}}
+        <input type="hidden" name="challenge" value="{{.Challenge}}">
+        <label>Eight-character code displayed by the local assistant
+            <input name="code" required minlength="8" maxlength="8" autocomplete="off" spellcheck="false">
+        </label>
+        <button>Approve pairing</button>
+    </form>
+    <p>This grants only the connector's existing scoped identity. Kubernetes changes still require local approval.</p>
+</section>
+{{template "foot" .}}

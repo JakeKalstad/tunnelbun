@@ -143,10 +143,20 @@ func (p *Provider) Logout(w http.ResponseWriter, r *http.Request) {
 	p.cookie(w, "tunnelbun_session", "", -1)
 }
 
-var loginTemplate = template.Must(template.New("login").Parse(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in · Tunnelbun</title><link rel="stylesheet" href="/style.css"><link rel="icon" type="image/svg+xml" href="/brand/favicon.svg"></head><body><a class="skip" href="#main">Skip to content</a><header class="top"><a class="brand" href="/"><img src="/brand/bun-icon.svg" alt="" width="40" height="40"><span>tunnelbun</span></a><a href="/docs">Documentation</a></header><main id="main" tabindex="-1"><section class="login"><img class="login-bun" src="/brand/bun-hello.svg" alt="" width="96" height="96"><h1>Sign in</h1><p class="muted">Welcome to your private network.</p>{{if .Error}}<aside class="error" role="alert">{{.Error}}</aside>{{end}}<form method="post" action="/login"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="request" value="{{.Request}}"><label>Username<input name="username" autocomplete="username" required></label><label>Password<input type="password" name="password" autocomplete="current-password" required></label><label>Authenticator or recovery code (if enabled)<input name="factor" autocomplete="one-time-code"></label><button>Sign in</button></form></section></main></body></html>`))
+var loginTemplate = template.Must(template.New("login").Parse(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in · Tunnelbun</title><link rel="stylesheet" href="/style.css"><link rel="icon" type="image/svg+xml" href="/brand/favicon.svg"></head><body><a class="skip" href="#main">Skip to content</a><header class="top"><a class="brand" href="/"><img src="/brand/bun-icon.svg" alt="" width="40" height="40"><span>tunnelbun</span></a><a href="/docs">Documentation</a></header><main id="main" tabindex="-1"><section class="login"><img class="login-bun" src="/brand/bun-hello.svg" alt="" width="96" height="96"><h1>Sign in</h1><p class="muted">Welcome to your private network.</p>{{if .Notice}}<aside class="notice" role="status">{{.Notice}}</aside>{{end}}{{if .Error}}<aside class="error" role="alert">{{.Error}}</aside>{{end}}<form method="post" action="/login"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="request" value="{{.Request}}"><input type="hidden" name="return_to" value="{{.ReturnTo}}"><input type="hidden" name="retry" value="{{.Retry}}"><label>Username<input name="username" autocomplete="username" required></label><label>Password<input type="password" name="password" autocomplete="current-password" required></label><label>Authenticator or recovery code (if enabled)<input name="factor" autocomplete="one-time-code"></label><button>Sign in</button></form></section></main></body></html>`))
 var consentTemplate = template.Must(template.New("consent").Parse(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Authorise · Tunnelbun</title><link rel="stylesheet" href="/style.css"><link rel="icon" type="image/svg+xml" href="/brand/favicon.svg"></head><body><a class="skip" href="#main">Skip to content</a><header class="top"><a class="brand" href="/"><img src="/brand/bun-icon.svg" alt="" width="40" height="40"><span>tunnelbun</span></a><a href="/docs">Documentation</a></header><main id="main" tabindex="-1"><section class="login"><h1>Authorise application</h1><p><strong>{{.Client}}</strong> requests access as {{.Username}}.</p><p>Redirect: <code>{{.Redirect}}</code></p><p>Requested scopes: {{.Scope}}</p><form method="post" action="/oidc/authorize"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="request" value="{{.Request}}"><button name="decision" value="allow">Allow</button> <button class="quiet" name="decision" value="deny">Deny</button></form></section></main></body></html>`))
 
-func (p *Provider) showLogin(w http.ResponseWriter, id, msg string, status int) {
+func (p *Provider) showLogin(w http.ResponseWriter, id, msg string, status int, next, retry string) {
+	if id != "" {
+		next = ""
+	}
+	next = BrowserReturn(next)
+	notice := ""
+	if retry == "1" {
+		notice = "Please sign in again. Your previous action was not submitted; return to the page and try again."
+	} else {
+		retry = ""
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	csrf, e := core.Secret()
 	if e != nil {
@@ -165,14 +175,14 @@ func (p *Provider) showLogin(w http.ResponseWriter, id, msg string, status int) 
 	p.cookie(w, "tunnelbun_login", csrf, 600)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	_ = loginTemplate.Execute(w, map[string]string{"CSRF": csrf, "Request": id, "Error": msg})
+	_ = loginTemplate.Execute(w, map[string]string{"CSRF": csrf, "Request": id, "Error": msg, "ReturnTo": next, "Retry": retry, "Notice": notice})
 }
 func (p *Provider) loginForm(w http.ResponseWriter, r *http.Request) {
 	if s, _, ok := p.securityAuth(r); ok && !s.MFA && p.Store.MFARequired() {
 		http.Redirect(w, r, "/account/security", 303)
 		return
 	}
-	p.showLogin(w, r.URL.Query().Get("request"), "", 200)
+	p.showLogin(w, r.URL.Query().Get("request"), "", 200, r.URL.Query().Get("return_to"), r.URL.Query().Get("retry"))
 }
 func (p *Provider) login(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -184,7 +194,7 @@ func (p *Provider) login(w http.ResponseWriter, r *http.Request) {
 	c, e := r.Cookie("tunnelbun_login")
 	csrf := r.PostForm.Get("csrf")
 	if e != nil || csrf == "" || subtle.ConstantTimeCompare([]byte(c.Value), []byte(csrf)) != 1 {
-		http.Error(w, "invalid login", 403)
+		p.showLogin(w, r.PostForm.Get("request"), "The sign-in form expired or is invalid. Try again.", 403, r.PostForm.Get("return_to"), r.PostForm.Get("retry"))
 		return
 	}
 	name := normalize(r.PostForm.Get("username"))
@@ -194,7 +204,7 @@ func (p *Provider) login(w http.ResponseWriter, r *http.Request) {
 	delete(p.loginCSRF, core.Hash(csrf))
 	if !ok {
 		p.mu.Unlock()
-		http.Error(w, "expired login", 403)
+		p.showLogin(w, r.PostForm.Get("request"), "The sign-in form expired. Try again.", 403, r.PostForm.Get("return_to"), r.PostForm.Get("retry"))
 		return
 	}
 	if time.Since(p.window) >= time.Minute {
@@ -219,12 +229,12 @@ func (p *Provider) login(w http.ResponseWriter, r *http.Request) {
 	u, ok := p.Store.Authenticate(name, r.PostForm.Get("password"))
 	<-p.kdf
 	if !ok {
-		p.showLogin(w, r.PostForm.Get("request"), "Invalid credentials", 401)
+		p.showLogin(w, r.PostForm.Get("request"), "Invalid credentials", 401, r.PostForm.Get("return_to"), r.PostForm.Get("retry"))
 		return
 	}
 	if u.MFASecret != "" {
 		if p.Store.consumeFactor(u, r.PostForm.Get("factor")) != nil {
-			p.showLogin(w, r.PostForm.Get("request"), "Invalid credentials or security code", 401)
+			p.showLogin(w, r.PostForm.Get("request"), "Invalid credentials or security code", 401, r.PostForm.Get("return_to"), r.PostForm.Get("retry"))
 			return
 		}
 	}
@@ -288,6 +298,10 @@ func (p *Provider) login(w http.ResponseWriter, r *http.Request) {
 	}
 	if id != "" {
 		http.Redirect(w, r, "/oidc/authorize?request="+url.QueryEscape(id), 303)
+		return
+	}
+	if next := BrowserReturn(r.PostForm.Get("return_to")); next != "" {
+		http.Redirect(w, r, next, 303)
 		return
 	}
 	http.Redirect(w, r, "/", 303)
@@ -511,8 +525,14 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
 func (p *Provider) consent(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 8192)
 	s, u, ok := p.Auth(r)
-	if !ok || r.ParseForm() != nil || !unique(r.PostForm) || r.PostForm.Get("csrf") != s.CSRF {
-		http.Error(w, "forbidden", 403)
+	if !ok {
+		// The consent request is bound to the original session. Never replay
+		// it after login; the client must initiate authorization again.
+		http.Redirect(w, r, BrowserLoginURL("/", true), http.StatusSeeOther)
+		return
+	}
+	if r.ParseForm() != nil || !unique(r.PostForm) || r.PostForm.Get("csrf") != s.CSRF {
+		http.Error(w, "Consent form could not be verified. Reopen the application to authorise again.", 403)
 		return
 	}
 	id := r.PostForm.Get("request")

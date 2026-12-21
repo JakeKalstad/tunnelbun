@@ -7,42 +7,34 @@
             href="/login">Sign in</a> <a class="button quiet" href="/docs">Read the setup guide</a>
     </div><img src="/brand/bun-hello.svg" alt="" width="192" height="192">
 </section>
-{{else if eq .Section "overview"}}<div class="heading">
-    <div>
-        <p class="eyebrow">Administration</p>
-        <h1>Overview</h1>
-        <p class="muted">Connect your devices, manage who can join, and check your private networks.</p>
-    </div>
-    <div class="actions"><a class="button" href="/onboarding">Invite someone</a><a class="button quiet"
-            href="/connect">Connect a device</a><a class="button quiet" href="/capabilities">Gateway capabilities</a>
-    </div>
-</div>
-<div class="stats"><a class="stat" href="/networks"><span>Networks</span><strong>{{len .Data.Networks}}</strong></a><a
-        class="stat" href="/devices"><span>Enrolled devices</span><strong>{{.Active}}</strong></a><a class="stat"
-        href="/devices?state=recent"><span>Recent agent contact</span><strong>{{.Recent}}</strong></a><a class="stat"
-        href="/networks"><span>Configured gateways</span><strong>{{len .Data.Gateways}}</strong></a></div>
+{{else if eq .Section "overview"}}
 {{if not .LegacySetup}}
-<section class="panel setup-welcome">
+<section class="hero bun-hero">
     <div>
-        <h2>Prepare your host</h2>
-        <p class="muted">Use this computer or another Linux machine. Choose only the capabilities you need; you can return to these steps at any time.</p>
-        <div class="host-task-grid">
-            <a class="host-task" href="/start?goal=host"><strong>Connect a gateway host</strong><span>Share access to your private network or LAN.</span></a>
-            <a class="host-task" href="/start?goal=dns"><strong>Set up DNS protection</strong><span>Block advertising and tracking domains for connected devices.</span></a>
-            <a class="host-task" href="/start?goal=local-dns"><strong>Protect my gateway's browsing</strong><span>Use the same filtered DNS on the gateway itself.</span></a>
-        </div>
+        <p class="eyebrow">Your private space</p>
+        <h1>{{if .Data.Networks}}What would you like to do?{{else}}Welcome to Tunnelbun{{end}}</h1>
+        <p>Connect your devices, run your own AI or share access with people you trust.</p>
+        <a class="button" href="/start">{{if .Data.Networks}}Guided setup{{else}}Get started{{end}}</a>
     </div>
     <img src="/brand/bun-hello.svg" alt="" width="128" height="128">
 </section>
-<div class="heading">
-    <div><h2>What would you like to set up?</h2><p class="muted">Choose a goal to create a new network or use one you already have.</p></div>
-</div>
-<div class="goal-grid">
-    <article class="goal-card"><h3>Home or office network</h3><p>Access computers, phones, printers and other devices privately.</p><a class="button" href="/start?goal=home">Set up a private network</a></article>
-    <article class="goal-card"><h3>Managed cluster mesh</h3><p>Connect Linux hosts and deploy a Kubernetes cluster over the private network.</p><a class="button" href="/start?goal=cluster">Set up a cluster</a></article>
-    <article class="goal-card"><h3>Encrypted peer session</h3><p>Invite someone to a private text, voice or video room.</p><a class="button" href="/start?goal=peer">Start a private session</a></article>
-    <article class="goal-card"><h3>Agentic workload</h3><p>Deploy Hermes, vLLM or another agent with its own VPN identity.</p><a class="button" href="/start?goal=agent">Set up a workload</a></article>
-</div>
+{{template "everyday-tasks" .Layout}}
+<details class="panel">
+    <summary>Advanced setup and system status</summary>
+    <div class="actions"><a class="button quiet" href="/networks">Manage networks</a><a class="button quiet" href="/applications">Manage applications</a><a class="button quiet" href="/clusters">Manage clusters</a><a class="button quiet" href="/privacy">Data retention settings</a></div>
+    <div class="stats">
+        <a class="stat" href="/networks"><span>Networks</span><strong>{{len .Data.Networks}}</strong></a>
+        <a class="stat" href="/devices"><span>Enrolled devices</span><strong>{{.Active}}</strong></a>
+        <a class="stat" href="/devices?state=recent"><span>Recent agent contact</span><strong>{{.Recent}}</strong></a>
+        <a class="stat" href="/networks"><span>Configured gateways</span><strong>{{len .Data.Gateways}}</strong></a>
+    </div>
+    <div class="actions">
+        <a href="/start?goal=cluster">Set up Kubernetes</a>
+        <a href="/start?goal=host">Set up a gateway</a>
+        <a href="/start?goal=local-dns">Protect this host</a>
+        <a href="/capabilities">Gateway capabilities</a>
+    </div>
+</details>
 {{else}}
 <section class="wizard" aria-label="Setup wizard">
     <header class="wizard-header">
@@ -182,10 +174,11 @@
     </div><a class="button" href="/connect">Connect a device</a>
 </div>
 {{if and (eq .Section "my-devices") (not .Admin)}}
+{{template "everyday-tasks" .Layout}}
 <section class="panel">
     <h2>Your networks</h2>
     {{if .Data.Networks}}<ul>{{range .Data.Networks}}<li><strong>{{.Label}}</strong> · <a href="/connect?network={{.ID}}">Connect device</a> · <a href="/start?network={{.ID}}">Guided setup</a></li>{{end}}</ul>{{else}}<p>You have no network access yet. Ask your administrator to invite you.</p>{{end}}
-    <div class="actions"><a class="button quiet" href="/start?goal=peer">Start a private session</a><a class="button quiet" href="/start?goal=agent">Set up a workload</a></div>
+    <div class="actions"><a class="button" href="/rtc">Messages &amp; calls</a><a class="button quiet" href="/start?goal=peer">Start a private session</a><a class="button quiet" href="/start?goal=agent">Set up a workload</a></div>
 </section>
 {{end}}
 <form method="get" class="filters"><label>Search<input name="q" type="search" value="{{.Query}}"
@@ -223,7 +216,10 @@
                     UTC</small>{{end}}{{end}}{{if $p.RX}}<div class="traffic"><span><small>Gateway
                             RX</small><strong>{{$p.RX}}</strong></span><span><small>Gateway
                             TX</small><strong>{{$p.TX}}</strong></span></div>{{end}}</div>
-        </div>{{if not .Revoked}}<details class="device-actions">
+        </div>{{if not .Revoked}}
+        {{if eq .Owner $.User}}<p><a class="button quiet" href="/rtc?device={{.ID}}">Open inbox &amp; calls</a></p>{{end}}
+        {{if $.Admin}}<p><a class="button quiet" href="/rtc?contact={{.ID}}">Message or call device</a></p>{{end}}
+        <details class="device-actions">
             <summary>Manage device</summary>
             <p>Revocation removes network access on managed peers’ next successful sync. Revoking a gateway can disrupt
                 the network.</p>

@@ -27,18 +27,71 @@ else
 fi
 [ -s "$source" ] || source=''
 new=$(mktemp /etc/tunnelbun/dnsmasq.conf.XXXXXX)
-trap 'rm -f "$new"' EXIT HUP INT TERM
-/usr/local/bin/tunnelbunctl dns-config \
+fallback=''
+trap 'rm -f "$new" ${fallback:+"$fallback"}' EXIT HUP INT TERM
+# Avoid writing discovered names or TXT contents to the service journal.
+# Older dnsmasq versions can report the line AFTER a too-long directive.
+validate_config() {
+  if result=$(/usr/sbin/dnsmasq --test --conf-file="$1" 2>&1); then
+    return 0
+  fi
+  line=$(printf '%s\n' "$result" | sed -n 's/.* at line \([0-9][0-9]*\) .*/\1/p' | head -n 1)
+  if [ -n "$line" ]; then
+    echo "DNS configuration rejected near line $line (check the preceding directive too)" >&2
+  else
+    echo 'DNS configuration syntax check failed' >&2
+  fi
+  return 1
+}
+if ! /usr/local/bin/tunnelbunctl dns-config \
   -state "${TUNNELBUN_STATE:-/var/lib/tunnelbun-agent/node.json}" \
   -upstream "${TUNNELBUN_DNS_UPSTREAM:-9.9.9.9}" \
   -source "$source" -log-queries="$logging" \
   -blocklist "${TUNNELBUN_BLOCKLIST:-}" \
-  -allowlist "${TUNNELBUN_ALLOWLIST:-}" > "$new"
+  -allowlist "${TUNNELBUN_ALLOWLIST:-}" > "$new"; then
+  # Preserve ordinary DNS rules but remove time-sensitive discovery records
+  # if the controller cannot confirm that the LAN inventory is still valid.
+  if [ -f /etc/tunnelbun/dnsmasq.conf ] && grep -qx '# tunnelbun-discovered-host' /etc/tunnelbun/dnsmasq.conf; then
+    awk '/^# tunnelbun-discovered-host$/ {getline; next} {print}' /etc/tunnelbun/dnsmasq.conf > "$new"
+    validate_config "$new"
+    mv "$new" /etc/tunnelbun/dnsmasq.conf
+    systemctl try-restart tunnelbun-dns.service
+  fi
+  echo 'DNS configuration refresh failed; removed stale discovery aliases where present' >&2
+  exit 1
+fi
 if [ "$logging" = false ] && grep -Eq '^[[:space:]]*log-queries([[:space:]]|=|$)' "$new"; then
   echo 'Refusing resolver configuration that enables query logging' >&2
   exit 1
 fi
-/usr/sbin/dnsmasq --test --conf-file="$new"
+# If the controller returned a no-logging configuration, never keep an
+# older logging resolver active while syntax validation/recovery is in flight.
+if [ -f /etc/tunnelbun/dnsmasq.conf ] &&
+   ! grep -Eq '^[[:space:]]*log-queries([[:space:]]|=|$)' "$new" &&
+   grep -Eq '^[[:space:]]*log-queries([[:space:]]|=|$)' /etc/tunnelbun/dnsmasq.conf; then
+  systemctl stop tunnelbun-dns.service
+fi
+if ! validate_config "$new"; then
+    # Only optional, marked LAN DNS-SD directives may be removed. Preserve
+    # block/allow policy, upstream, private bind, controller and app A/AAAA
+    # records, and logging restrictions. Never install an untested fallback.
+    fallback=$(mktemp /etc/tunnelbun/dnsmasq.fallback.XXXXXX)
+    awk '
+      /^# tunnelbun-discovered-host$/ {
+        marker=$0
+        if (getline <= 0) { print marker; next }
+        if ($0 ~ /^(ptr-record|srv-host|dns-rr|txt-record)=/) next
+        print marker
+      }
+      {print}
+    ' "$new" > "$fallback"
+    if cmp -s "$new" "$fallback" || ! validate_config "$fallback"; then
+      echo 'DNS refresh rejected; retaining last validated configuration' >&2
+      exit 1
+    fi
+    mv "$fallback" "$new"
+    echo 'DNS filtering recovered without optional LAN DNS-SD advertisements; will retry on next refresh' >&2
+fi
 if ! cmp -s "$new" /etc/tunnelbun/dnsmasq.conf; then
     mv "$new" /etc/tunnelbun/dnsmasq.conf
     systemctl try-restart tunnelbun-dns.service

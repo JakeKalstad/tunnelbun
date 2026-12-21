@@ -52,3 +52,11 @@ On a disposable privileged Linux host, complete these gates before production:
 - [ ] Confirm execution-host polling cannot start a retiring workload, including when cleanup is interrupted. Review GPU dashboard telemetry and failed-service status; do not interpret physical GPU metrics as per-process statistics.
 
 Full systemd, WireGuard, project-quota filesystem, GPU and runtime integration cannot be certified by the mocked suite. This implementation is not a hard VRAM cap, a remote deployment system, or a hostile-tenant sandbox. Use dedicated hardware or VMs for stronger isolation.
+
+## Kernel mesh lease and worker startup gate
+
+The new release installs the managed namespace firewall before link activation
+and revalidates/reinstalls it before every worker start. Polling agents and
+gateways use a timed, kernel-enforced mesh lease. See
+[enterprise hardening checkpoint 01](enterprise-hardening-01.md) for upgrade
+requirements, the live test, and static profile limitations.

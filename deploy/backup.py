@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Encrypted controller snapshots. SQLite online backup is opt-in; PostgreSQL uses native dumps."""
+"""Encrypted controller snapshots. Online backup is opt-in; SQLite backup API and PostgreSQL native dumps."""
 import argparse
 import base64
 import contextlib
@@ -233,8 +233,6 @@ def pack(stream, state, config, online=False, dsn_file=None):
     with tempfile.TemporaryDirectory(prefix='.tunnelbun-snapshot-') as work:
         work = Path(work)
         if marker['driver'] == 'postgres':
-            if online:
-                raise ValueError('PostgreSQL backup currently requires the offline controller lock')
             native = work/'database.pgdump'
             with pg_environment(dsn_file or state/'database-dsn') as env:
                 verify_postgres(env, marker)
@@ -355,10 +353,13 @@ def passphrase(confirm):
 
 
 def backup(path, password, state=STATE, config=CONFIG, online=False, dsn_file=None):
-    # No cleartext archive is written to disk. Never overwrite an existing backup.
+    # Publish only a completed, fsynced encrypted archive. The temporary
+    # sibling is never selected by retention and the hard link cannot clobber.
+    if path.exists() or path.is_symlink():
+        raise FileExistsError(path)
     with (contextlib.nullcontext() if online else locks(state)):
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT |
-                     os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        fd, temporary = tempfile.mkstemp(prefix='.tunnelbun-backup-', dir=path.parent)
+        temporary = Path(temporary)
         try:
             with os.fdopen(fd, 'wb') as out:
                 with cipher(password, True, stdin=subprocess.PIPE, stdout=out) as p:
@@ -368,9 +369,14 @@ def backup(path, password, state=STATE, config=CONFIG, online=False, dsn_file=No
                         raise ValueError('Encryption failed')
                     out.flush()
                     os.fsync(out.fileno())
-        except BaseException:
-            path.unlink(missing_ok=True)
-            raise
+            os.link(temporary, path, follow_symlinks=False)
+            directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def restore(path, password, dest):
@@ -422,7 +428,7 @@ def main():
     a.add_argument('action', choices=['backup', 'restore-check', 'restore-postgres'])
     a.add_argument('archive', type=Path)
     a.add_argument('--name')
-    a.add_argument('--online', action='store_true', help='SQLite online snapshot; no concurrent install or CA rotation')
+    a.add_argument('--online', action='store_true', help='Online snapshot; no concurrent install, upgrade or CA rotation')
     a.add_argument('--dsn-file', type=Path, help='Override private PostgreSQL source DSN file')
     args = a.parse_args()
     if os.geteuid() != 0:

@@ -14,7 +14,22 @@
         </article>{{else}}<p>No guides match. <a href="/docs">View all guides</a>.</p>{{end}}</div>{{else}}<p
         class="breadcrumb"><a href="/docs">Documentation</a> / {{.Title}}</p>
     <h1>{{.Title}}</h1>
-    {{if eq .Topic "agents"}}
+    {{if eq .Topic "remote-access"}}
+    <p>Remote access uses the existing WireGuard overlay and directional TCP permissions on restricted gateway networks. It does not publish a service to the internet, install a desktop server or create destination accounts.</p>
+    <ol>
+        <li>Use a fresh dedicated network with a verified managed gateway and enable restricted mode before enrolling other devices.</li>
+        <li>Enroll the computer you connect from and the destination machine. Install and configure the intended server on the destination, with its own authentication and host firewall.</li>
+        <li>An administrator opens <a href="/remote-access">Remote access</a>, selects the two devices and grants SSH, Remote Desktop, VNC or HTTPS. Custom ports are available in Network access.</li>
+        <li>Wait for a fresh matching gateway report. From the authorized source, connect using the displayed overlay endpoint and your normal client. Verify the SSH host key or service certificate independently.</li>
+        <li>From an unauthorized device, verify the same connection is denied. Remove access when no longer needed and retest established and new connections.</li>
+    </ol>
+    <p>For access from outside the LAN, the WireGuard UDP endpoint must be reachable and managed agents must reach the trusted HTTPS controller without relying on the leased tunnel. mDNS is not an internet relay. Use stable DNS and trusted TLS; do not open SSH or RDP ports on the public router.</p>
+    <p>Use a secure VNC implementation with authentication and encryption where supported. The VPN is not application authentication. No browser terminal, credential vault, recording, relay or time-limited grants are supplied.</p>
+    {{else if eq .Topic "operations"}}
+    <p>The administrator-only <a href="/operations">Operations workspace</a> includes gateway readiness and procedures for connectivity, lost devices, managed agent stops, backup/restore, outages, and upgrades.</p>
+    <p>Follow the acceptance checks and escalation steps using a trusted local terminal or an independently authenticated management path. Never disable the mesh lease or replace a running controller database to resolve an incident.</p>
+    <p>See <code>docs/enterprise-hardening-03.md</code> in the source checkout for the deployment and incident checklist. Backup status is not measured by the controller; verify the actual backup timer and most recent isolated restore.</p>
+    {{else if eq .Topic "agents"}}
     <p>Managed execution hosts report the actual systemd state of locally provisioned workloads. Only administrators can register hosts or request lifecycle changes.</p>
     <h2>1. Prepare your agent</h2>
     <p>Deploy a persistent workload using <a href="/connect?platform=agent">the agent setup wizard</a>. Use a restricted VPN network and grant only the services required by the application.</p>
@@ -24,7 +39,7 @@
     <p>Follow <code>docs/execution-host.md</code> in the source checkout to install the polling service and configure a root-owned allowlist of workloads. Only named, locally provisioned workloads may be controlled.</p>
     <h2>4. Manage your workloads</h2>
     <p>Return to Agents to see reported systemd state. Start and Stop set the desired state; refresh after the next successful poll. An unknown state means the controller has no recent report.</p>
-    <p>Revoking a host disables future management but does not stop existing workloads. Application health and GPU enforcement require separate verification.</p>
+    <p>Revoking a host invalidates its credential and an upgraded poller requests stop and boot-disable after a verified HTTP denial. An offline host requires independent local intervention. Application health and GPU enforcement require separate verification.</p>
     {{else if eq .Topic "start"}}<aside class="notice"><strong>Fresh local installation</strong>
         <p>On a trusted Debian/Ubuntu systemd host, extract the source and run this as your normal sudo-capable user:
         </p>
@@ -87,6 +102,15 @@ export LAN_PORT=8443
         the stable LAN origin. The target device must be able to resolve and reach it. For a local gateway, use the
         gateway's reachable LAN IPv4 or bracketed IPv6 address and UDP port when enrolling; the HTTPS controller address
         and WireGuard endpoint are separate.</p>
+    <h2 id="mobile-dns">Remote phone DNS</h2>
+    <ol>
+        <li>Turn off Wi-Fi and confirm a fresh WireGuard handshake and received bytes. If none, verify the gateway UDP endpoint is reachable from LTE.</li>
+        <li>Enable both gateway DNS and LAN discovery in network setup. Run <code>make dns-repair</code> on the gateway, then <code>sudo tunnelbunctl doctor</code> and <code>sudo tunnelbunctl discover</code>.</li>
+        <li>In the phone's existing WireGuard profile, set DNS servers to the gateway's actual overlay DNS IPs. AllowedIPs must include the gateway overlay and advertised LAN prefixes. Refresh the configuration manually if necessary; static profiles are not updated automatically.</li>
+        <li>From another connected client, query the gateway directly: <code>dig @GATEWAY_IP tunnelbun-health.invalid A</code> and <code>dig @GATEWAY_IP DEVICE.local A</code>. Replace the example names. If Android Private DNS or browser Secure DNS bypasses the gateway, temporarily disable it for diagnosis, then restore your preferred setting.</li>
+        <li>For discovered LAN hosts, try <code>DEVICE.home.arpa</code> if the phone treats .local as multicast-only. These aliases do not change TLS certificates or the controller's OIDC issuer. Unknown hosts and equipment that do not advertise a supported mDNS service are not mirrored.</li>
+    </ol>
+    <p>If the controller's own .local origin is still unresolvable on LTE despite successful unicast DNS, the phone may bypass that resolver for .local. A stable ordinary DNS origin is the reliable controller solution; plan an issuer migration rather than accepting certificate warnings or simply changing the URL.</p>
     <h2>Beyond the LAN</h2>
     <p>mDNS is local-link discovery, not a VPN relay or a multicast bridge. For travel, remote invitations or a mixed
         local/remote deployment, prefer a stable real DNS name and publicly trusted TLS with split DNS or suitable
@@ -282,14 +306,14 @@ sudo systemctl enable --now tunnelbun-dns.service tunnelbun-dns-refresh.timer</p
         authentication and nested groups are not supported. Bind credentials are not stored.</p>
     <p>No MFA, refresh tokens or signing-key rotation yet. This issuer has not undergone independent security review or
         OIDC certification.</p>
-    {{else if eq .Topic "rtc"}}<p>Open <a href="/rtc">Messages &amp; calls</a>, choose an authorised network and create
-        a room. Share its link with one other authorised user (or a second device with a separate login session). Both
-        devices must explicitly join. Enable microphone or camera before joining if wanted; chat-only works without
+    {{else if eq .Topic "rtc"}}<p>Open <a href="/rtc">Messages &amp; calls</a> and choose your enrolled device. Enter a known username and optional exact device name, then choose a voice call, video call, live chat or stored message. Only administrators can browse the network device directory. Incoming invitations appear automatically while the page is open; you can decline them or open the room. Both participants must explicitly join. Refresh to read new inbox messages. You can still create a manual room and share its link. Enable microphone or camera before joining if wanted; chat-only works without
         either. Trusted HTTPS is required for browser media access.</p>
+    <h2>Background notifications</h2>
+    <p>In standard retention mode, the administrator can set <code>TUNNELBUN_PUSH_CONTACT=operator@example.com</code> in the controller environment and restart it. Use your actual operator email. On your phone, open Messages &amp; calls, choose your enrolled device and enable notifications. On iPhone, install the HTTPS web app on the Home Screen first. Supported browsers can display generic inbox/call alerts with the page closed through their external push service. No message or caller content is sent. The VPN and trusted controller origin must still be accessible to open the inbox. Push is disabled under ZDR; delivery is best effort and depends on browser and OS policies.</p>
     <h2>Direct connection and troubleshooting</h2>
-    <p>The controller exchanges SDP only; WebRTC encrypts messages and media. Rooms expire after four hours or after 15
+    <p>For live rooms the controller exchanges signaling; WebRTC encrypts messages and media. Separate offline inbox bodies are encrypted at rest using the controller key, but are readable by the controller, not end-to-end encrypted. Rooms expire after four hours or after 15
         minutes of inactivity while waiting for a peer, or two minutes without a participant polling once both have
-        joined. No messages are stored. Optional private STUN/TURN is available via coturn: install coturn and nftables,
+        joined. Live room messages are not stored. Inbox messages expire after seven days or can be acknowledged and removed sooner; ZDR disables the stored inbox. Managed Linux clients can run <code>sudo tunnelbunctl inbox</code> and <code>sudo tunnelbunctl inbox -ack MESSAGE_ID</code>. Mobile users open their own inbox in a browser. Optional private STUN/TURN is available via coturn: install coturn and nftables,
         run <code>make turn-setup</code> (detects the active bun0 IPv4; see <a href="/relay">relay administration</a>),
         restart the controller, and run <code>make turn-check</code>. This checks STUN only. Permit TCP and UDP 3478
         from the intended mesh interface, then select Relay only on both devices in a new room to test allocation and
@@ -319,6 +343,16 @@ sudo systemctl enable --now tunnelbun-dns.service tunnelbun-dns-refresh.timer</p
     <p>Tunnelbun can provide a private host-to-host network and issue OIDC user tokens. Install the managed agent on
         each host independently of Kubernetes to avoid circular bootstrap dependencies. Choose a non-overlapping
         overlay, pod and service CIDR. A CNI is still required.</p>
+    <h2>Deploy applications</h2>
+    <p>For a fresh loopback-only cluster, open <a href="/clusters?host=local&amp;step=configure">Create local cluster</a>. Run the generated script and follow its exact connector commands. VPN enrolment is optional. For an existing cluster, open <a href="/applications">Applications</a> to register a namespace connector, then run the following as your
+        normal Kubernetes management user on the machine with kubectl:</p>
+    <pre>kubectl config get-contexts
+python3 deploy/cluster-apps.py setup
+python3 deploy/cluster-apps.py run</pre>
+    <p>Choose your cluster context and verified controller CA, then use the catalogue to deploy a database, message
+        broker or custom container. Use the recommended defaults, search public Docker Hub images and select versions. Supported database templates generate credentials inside Kubernetes. Secrets stay in Kubernetes. Existing connectors can opt in and troubleshoot via the authorised local assistant in Local connection settings. The generated local port-forward commands allow
+        access without public endpoints. To publish privately to selected enrolled devices, stop the connector on its enrolled Linux host and run <code>python3 deploy/cluster-apps.py enable-mesh</code>, then run it again. Choose a port and approved devices in Applications. DNS names require the network gateway DNS service. The repository guide
+        <code>docs/cluster-applications.md</code> covers credentials, renewal and troubleshooting.</p>
     <h2>API authentication</h2>
     <p>Register an OIDC public client with the redirect URI required by your kubectl login tool. Example API server
         flags (check your Kubernetes version):</p>

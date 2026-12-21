@@ -83,8 +83,15 @@ func TestRestrictedAccessLifecycle(t *testing.T) {
 	if _, e = s.Config(a.ID, a.Token); !errors.Is(e, ErrDenied) {
 		t.Fatal("direct fallback after revocation", e)
 	}
+	// A lost gateway must not prevent removing the old permission.
+	if e = s.ChangeAccessRule("home", "admin", r, false); e != nil {
+		t.Fatal("remove while gateway unavailable", e)
+	}
+	if e = s.ChangeAccessRule("home", "admin", r, true); e == nil {
+		t.Fatal("grant with lost gateway")
+	}
 	reopened, e := openFixtureNetworks(path)
-	if e != nil || !reopened.Snapshot().AccessPolicies["home"].Restricted {
+	if e != nil || !reopened.Snapshot().AccessPolicies["home"].Restricted || len(reopened.Snapshot().AccessPolicies["home"].Rules) != 0 {
 		t.Fatal(e)
 	}
 	if _, e = reopened.Config(a.ID, a.Token); !errors.Is(e, ErrDenied) {
@@ -141,7 +148,7 @@ func TestStaticEnrollmentRetry(t *testing.T) {
 			t.Fatal("unsafe retry", ok, e)
 		}
 	}
-	k := AutomationKey{Owner: "alice", Network: "home", ID: "key"}
+	k := AutomationKey{Owner: "alice", Network: "home", ID: "key", Scope: "devices", IdentityVersion: 1}
 	if e = s.RevokeAutomationDevice(k, j.ID); e != nil {
 		t.Fatal(e)
 	}

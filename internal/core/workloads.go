@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"regexp"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -89,6 +90,9 @@ type ExecutionHost struct {
 	Revoked             bool
 	Seen                time.Time
 	Workloads           map[string]Workload
+	AIWorkspaces        []string           `json:",omitempty"`
+	ClusterSetup        ClusterSetupRecord `json:",omitempty"`
+	AIPlans             map[string]AIPlan  `json:",omitempty"`
 }
 
 // Observations are deliberately process-local. A controller restart makes all
@@ -110,6 +114,17 @@ func mergeObservation(w, observed Workload) Workload {
 }
 
 func (s *Store) RegisterExecutionHost(name, actor string) (ExecutionHost, string, error) {
+	return s.registerExecutionHost(name, actor, false)
+}
+
+func (s *Store) RegisterPairableCluster(name, actor string) (ExecutionHost, string, error) {
+	if !strings.HasPrefix(name, "kube-") {
+		return ExecutionHost{}, "", ErrInvalid
+	}
+	return s.registerExecutionHost(name, actor, true)
+}
+
+func (s *Store) registerExecutionHost(name, actor string, pairable bool) (ExecutionHost, string, error) {
 	if !ValidName(name) {
 		return ExecutionHost{}, "", ErrInvalid
 	}
@@ -122,6 +137,9 @@ func (s *Store) RegisterExecutionHost(name, actor string) (ExecutionHost, string
 		return ExecutionHost{}, "", e
 	}
 	h := ExecutionHost{ID: id, Name: name, TokenHash: Hash(token), Workloads: map[string]Workload{}}
+	if pairable {
+		h.TokenHash = "pair:" + h.TokenHash
+	}
 	e = s.change(func(d *Data) error {
 		if len(d.ExecutionHosts) >= 128 {
 			return ErrFull
@@ -145,8 +163,21 @@ func (s *Store) RevokeExecutionHost(id, actor string) error {
 		if !ok {
 			return ErrInvalid
 		}
+		if h.Revoked {
+			return nil
+		}
 		h.Revoked = true
+		h.AIWorkspaces = nil
+		h.AIPlans = nil
+		h.ClusterSetup = ClusterSetupRecord{}
 		h.TokenHash = ""
+		for name, w := range h.Workloads {
+			if w.Desired != "stopped" {
+				w.Desired = "stopped"
+				w.Revision++
+				h.Workloads[name] = w
+			}
+		}
 		d.ExecutionHosts[id] = h
 		d.audit(actor, "execution-host.revoke", id)
 		return nil
@@ -164,7 +195,7 @@ func (s *Store) SetWorkloadDesired(id, name, generation, desired, actor string) 
 			return ErrDenied
 		}
 		w, ok := h.Workloads[name]
-		if !ok || w.Generation != generation || time.Since(mergeObservation(w, s.hostObservations[id].workloads[name]).Observed) > time.Minute {
+		if !ok || w.Generation != generation || (desired == "running" && time.Since(mergeObservation(w, s.hostObservations[id].workloads[name]).Observed) > time.Minute) {
 			return ErrInvalid
 		}
 		if w.Desired == desired {
@@ -187,7 +218,7 @@ func (s *Store) SetWorkloadDesired(id, name, generation, desired, actor string) 
 			return ErrDenied
 		}
 		w, ok := h.Workloads[name]
-		if !ok || w.Generation != generation || time.Since(mergeObservation(w, s.hostObservations[id].workloads[name]).Observed) > time.Minute {
+		if !ok || w.Generation != generation || (desired == "running" && time.Since(mergeObservation(w, s.hostObservations[id].workloads[name]).Observed) > time.Minute) {
 			return ErrInvalid
 		}
 		if w.Desired == desired {

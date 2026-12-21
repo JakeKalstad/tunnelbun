@@ -106,7 +106,7 @@ func (p *Provider) securityView(sess Session, u User) SecurityView {
 func (p *Provider) securityPage(w http.ResponseWriter, r *http.Request) {
 	sess, u, ok := p.securityAuth(r)
 	if !ok {
-		http.Redirect(w, r, "/login", 303)
+		http.Redirect(w, r, BrowserLoginURL("/account/security", false), 303)
 		return
 	}
 	p.securityRender(w, p.securityView(sess, u), http.StatusOK)
@@ -114,8 +114,14 @@ func (p *Provider) securityPage(w http.ResponseWriter, r *http.Request) {
 func (p *Provider) securityAction(w http.ResponseWriter, r *http.Request) {
 	sess, u, ok := p.securityAuth(r)
 	r.Body = http.MaxBytesReader(w, r.Body, 8192)
-	if !ok || r.ParseForm() != nil || subtle.ConstantTimeCompare([]byte(sess.CSRF), []byte(r.PostForm.Get("csrf"))) != 1 {
-		http.Error(w, "Forbidden", 403)
+	if !ok {
+		http.Redirect(w, r, BrowserLoginURL("/account/security", true), 303)
+		return
+	}
+	if r.ParseForm() != nil || sess.CSRF == "" || subtle.ConstantTimeCompare([]byte(sess.CSRF), []byte(r.PostForm.Get("csrf"))) != 1 {
+		v := p.securityView(sess, u)
+		v.Error = "This form could not be verified. Reload Account security and try again; no changes were saved."
+		p.securityRender(w, v, http.StatusForbidden)
 		return
 	}
 	showError := func(message string, status int) {
@@ -184,6 +190,16 @@ func (p *Provider) securityAction(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", 303)
 		return
 	}
+	if action == "revoke-sessions" {
+		e := p.Store.revokeSessions(u, r.PostForm.Get("factor"))
+		if e != nil {
+			showError("Credential revocation rejected. Check your current factor.", 403)
+			return
+		}
+		p.Logout(w, r)
+		http.Redirect(w, r, "/login", 303)
+		return
+	}
 	if action != "enable" && action != "rotate" && action != "disable" {
 		http.Error(w, "Invalid action", 400)
 		return
@@ -242,8 +258,17 @@ func (p *Provider) securityAction(w http.ResponseWriter, r *http.Request) {
 
 // ResetAdminMFA is an offline break-glass operation; callers must hold the state lock.
 func (s *Store) ResetAdminMFA(username string) error {
-	return s.change(username, "mfa.offline-reset", username, func(d *data) error {
-		u := d.Users[username]
+	return s.ResetUserMFA(username, username)
+}
+
+// ResetUserMFA is offline only, under the controller state lock. The
+// authenticated administrative actor and affected account are audited separately.
+func (s *Store) ResetUserMFA(actor, username string) error {
+	return s.change(actor, "mfa.offline-reset", username, func(d *data) error {
+		u, ok := d.Users[username]
+		if !ok || !u.CanLogin() {
+			return ErrInvalid
+		}
 		u.MFASecret = ""
 		u.MFALast = 0
 		u.RecoveryHashes = nil
@@ -266,6 +291,28 @@ func (s *Store) setMFAPolicy(expected User, factor string, required bool) error 
 			user.Version++
 			d.Users[name] = user
 		}
+		return nil
+	})
+}
+
+// revokeSessions bumps the durable identity generation. It invalidates every
+// browser session, opaque OIDC access token, authorization code and human-owned
+// automation key, including those held by other clients, without disabling MFA.
+func (s *Store) revokeSessions(expected User, factor string) error {
+	return s.changeAuthorized(expected.Username, "user.credentials.revoke", expected.Username, false, func(d *data) error {
+		u := d.Users[expected.Username]
+		if u.ID != expected.ID || u.Version != expected.Version || !u.CanLogin() {
+			return ErrInvalid
+		}
+		if u.MFASecret != "" {
+			if !applyFactor(&u, factor) {
+				return ErrInvalid
+			}
+		} else if d.MFARequired {
+			return ErrInvalid
+		}
+		u.Version++
+		d.Users[u.Username] = u
 		return nil
 	})
 }

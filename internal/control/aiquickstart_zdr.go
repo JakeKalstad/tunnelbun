@@ -17,7 +17,8 @@ existing=$(kubectl --context "$ctx" -n "$ns" get pods,deployments,statefulsets,d
 test -z "$existing" || { echo 'ZDR requires an otherwise empty dedicated namespace.' >&2; exit 1; }
 # Stage public model files`, 1)
 	modelDir := v.Name + "-" + v.Revision[:12]
-	return stage + fmt.Sprintf(`# All model staging is finished. No request has been accepted yet.
+	return stage + fmt.Sprintf(`echo "[4/5] Starting isolated ZDR session"
+# All model staging is finished. No request has been accepted yet.
 # Install deny-all before launching the session. Requires an enforcing CNI.
 kubectl --context "$ctx" -n "$ns" create -f - <<'TUNNELBUN_ZDR_POLICY'
 apiVersion: networking.k8s.io/v1
@@ -40,6 +41,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+stage_active || exit 1
 kubectl --context "$ctx" -n "$ns" create -f - <<'TUNNELBUN_ZDR'
 apiVersion: batch/v1
 kind: Job
@@ -178,6 +180,8 @@ spec:
         emptyDir: {medium: Memory, sizeLimit: "1024Mi"}
 TUNNELBUN_ZDR
 owned_job=1
+stage_active || { echo 'Cancellation detected during session creation.' >&2; exit 1; }
+kubectl --context "$ctx" -n "$ns" delete job tunnelbun-model-stage --cascade=foreground --wait=true --timeout=90s
 pod=''
 for i in $(seq 1 60); do
   pod=$(kubectl --context "$ctx" -n "$ns" get pods -l job-name=tunnelbun-zdr-session -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
@@ -186,7 +190,7 @@ for i in $(seq 1 60); do
 done
 test -n "$pod" || { echo 'ZDR Pod did not appear.' >&2; exit 1; }
 kubectl --context "$ctx" -n "$ns" wait --for=condition=Ready "pod/$pod" --timeout=15m
-echo 'Local session ready. CNI enforcement, node retention and inference require live verification.'
+echo '[5/5] Local session ready. CNI enforcement, node retention and inference require live verification.'
 kubectl --context "$ctx" -n "$ns" port-forward --address 127.0.0.1 "pod/$pod" 8787:8787
 )
 `, v.Image, modelDir, v.Model, length, memory, v.PipkinImage, v.Model, v.PVC)

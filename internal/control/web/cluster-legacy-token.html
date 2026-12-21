@@ -1,0 +1,11 @@
+{{template "head" .Layout}}
+<section class="panel">
+    <h1>Terminal-only registration token</h1>
+    <p>This is an alternative to secure browser pairing. Enter the token only in the hidden terminal prompt. It becomes invalid if browser pairing is approved first.</p>
+    <label>Connection ID<input readonly value="{{.HostID}}"></label>
+    <label>Registration token<input readonly value="{{.Token}}" autocomplete="off"></label>
+    <pre>{{.ConnectorCommand}}</pre>
+    <p>Never put this token in a command, URL or log. This page is not cached.</p>
+    <a href="/applications?connector={{.HostID}}">Return to connection</a>
+</section>
+{{template "foot" .}}

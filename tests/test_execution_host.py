@@ -48,3 +48,19 @@ class ExecutionHostTests(unittest.TestCase):
         self.assertEqual(len(host.gpu_metrics()),1)
         run.return_value.stdout = 'invalid, data'
         self.assertEqual(host.gpu_metrics(), {})
+
+    @patch.object(host.subprocess, 'run')
+    def test_stop_disables_boot_even_if_inactive(self, run):
+        reports = [{'name':'inference','generation':'a'*32,'state':'inactive','boot_state':'enabled'}]
+        host.reconcile(reports, [{'name':'inference','generation':'a'*32,'desired':'stopped'}])
+        self.assertEqual(run.call_args.args[0], ['/usr/bin/systemctl','--no-block','disable','--now','tunnelbun-agent-work-inference.service'])
+
+    @patch.object(host.subprocess, 'run')
+    def test_revoked_host_stops_only_approved_units(self, run):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'.lock').touch()
+            with patch.object(host, 'BASE', root):
+                host.stop_revoked(['inference','research'])
+        self.assertEqual([c.args[0][-1] for c in run.call_args_list], ['tunnelbun-agent-work-inference.service','tunnelbun-agent-work-research.service'])
+        self.assertTrue(all(c.args[0][2:4] == ['disable','--now'] for c in run.call_args_list))

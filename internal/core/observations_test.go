@@ -70,7 +70,7 @@ func TestVolatileObservationsAvoidWrites(t *testing.T) {
 	if got.Desired != "running" || got.State != "unknown" || !got.Observed.IsZero() {
 		t.Fatalf("partial report: %+v", got)
 	}
-	if err = s.SetWorkloadDesired(h.ID, report.Name, report.Generation, "stopped", "admin"); !errors.Is(err, ErrInvalid) {
+	if err = s.SetWorkloadDesired(h.ID, report.Name, report.Generation, "running", "admin"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("stale observation accepted: %v", err)
 	}
 	restarted, err := OpenRegistry(path, r)

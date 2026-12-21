@@ -14,7 +14,7 @@ import (
 
 func TestOperationSpecScope(t *testing.T) {
 	for _, scope := range []string{"read", "devices", "network"} {
-		p := automationSpec(core.AutomationKey{Scope: scope}, "https://tunnelbun.local:8443")["paths"].(map[string]any)
+		p := automationSpec(core.AutomationKey{Scope: scope, Owner: "admin", IdentityVersion: 1}, "https://tunnelbun.local:8443", scope == "network")["paths"].(map[string]any)
 		_, enroll := p["/api/v1/automation/enroll_device"]
 		_, dns := p["/api/v1/automation/set_dns_policy"]
 		if enroll != (scope != "read") || dns != (scope == "network") {

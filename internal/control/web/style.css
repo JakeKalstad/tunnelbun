@@ -2407,3 +2407,162 @@ button:not(.quiet):not(.danger):hover,
         padding-left: 1.25rem;
     }
 }
+
+
+/* Communication workspace: one compose form, compact actions and inbox. */
+.rtc-address { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.rtc-call-actions { margin: .5rem 0 1rem; }
+.rtc-contact-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; }
+.rtc-contact, .rtc-incoming { border: 1px solid var(--line, #a6a198); border-radius: .75rem; padding: 1rem; }
+.rtc-contact-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+.rtc-contact-heading h3, .rtc-contact-heading p { margin: 0 0 .35rem; }
+.rtc-incoming { display: flex; align-items: center; gap: 1rem; justify-content: space-between; flex-wrap: wrap; margin-block: .5rem; }
+.rtc-incoming p { margin: 0; }
+.rtc-notifications { margin-block: 1rem; }
+@media (max-width: 600px) { .rtc-address { grid-template-columns: 1fr; gap: .25rem; } }
+
+/* Private AI deployment and lifecycle. No client scripting is required. */
+.private-ai .ai-steps {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: .35rem;
+    margin: 0 0 1.2rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: .35rem;
+    background: var(--surface);
+}
+
+.private-ai .ai-steps > * {
+    padding: .7rem .8rem;
+    border-radius: var(--tb-radius-sm);
+    color: var(--muted);
+    font-size: .88rem;
+    overflow-wrap: anywhere;
+}
+
+.private-ai .ai-steps [aria-current="step"] {
+    background: var(--tb-surface-alt);
+    color: var(--tb-text);
+    font-weight: 700;
+}
+
+.private-ai .ai-search {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: .65rem;
+}
+
+.private-ai .ai-search label {
+    flex: 1 1 240px;
+    margin: 0;
+}
+
+.private-ai .ai-search button {
+    flex: 0 0 auto;
+    margin: 0;
+}
+
+.private-ai .ai-models {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
+    align-items: stretch;
+}
+
+.private-ai .ai-models article {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: .5rem;
+}
+
+.private-ai .ai-models article > h3,
+.private-ai .ai-models article > p {
+    margin: 0;
+}
+
+.private-ai .ai-models article > .button {
+    margin-top: auto;
+}
+
+.private-ai .ai-selected {
+    border-color: var(--tb-brand);
+    box-shadow: inset 0 0 0 1px var(--tb-brand);
+}
+
+.private-ai .ai-release {
+    background: var(--tb-surface-alt);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 1rem;
+    margin: 1rem 0;
+}
+
+.private-ai .ai-release h3,
+.private-ai .ai-release .heading {
+    margin: 0 0 .35rem;
+}
+
+.private-ai .ai-inline-notice {
+    margin: .65rem 0 0;
+    padding: .5rem .75rem;
+}
+
+.private-ai .ai-review-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+    margin: 1rem 0;
+    gap: .75rem;
+}
+
+.private-ai .ai-review-grid > div {
+    display: grid;
+    align-content: start;
+    gap: .25rem;
+    padding: .85rem;
+    border: 1px solid var(--line);
+    border-radius: var(--tb-radius-sm);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.private-ai .ai-launch-command {
+    max-height: 28rem;
+    overflow: auto;
+}
+
+@media (max-width: 620px) {
+    .private-ai .ai-steps {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .private-ai .ai-search button {
+        width: 100%;
+    }
+}
+
+/* Navigation groups are shared by the desktop and mobile menus. */
+.nav-group {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+
+.nav-group > summary {
+    cursor: pointer;
+    padding: 0.65rem 0.8rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.nav-group > a {
+    display: block;
+    margin-inline-start: 0.65rem;
+    padding-inline-start: 0.7rem;
+}
+
+.mobile-menu .nav-group {
+    grid-column: 1 / -1;
+}

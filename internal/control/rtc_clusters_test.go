@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -28,7 +29,10 @@ func TestRTCAndClusterAccess(t *testing.T) {
 	if e = os.WriteFile(pw, []byte("a-long-test-password"), 0600); e != nil {
 		t.Fatal(e)
 	}
-	h, e := newServer(context.Background(), st, Settings{BaseURL: "https://tunnelbun.local:8443", TURN: &rtcice.Config{Address: "10.203.2.1", Secret: strings.Repeat("ab", 32)}, IdentityStore: testIdentity(t, filepath.Join(dir, "identity.json"), pw)})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	pushRepo, pushSender, pushSink, pushSub := testPush(t)
+	h, e := newServer(ctx, st, Settings{Inbox: &testInbox{}, Push: pushRepo, PushSender: pushSender, BaseURL: "https://tunnelbun.local:8443", TURN: &rtcice.Config{Address: "10.203.2.1", Secret: strings.Repeat("ab", 32)}, IdentityStore: testIdentity(t, filepath.Join(dir, "identity.json"), pw)})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -99,6 +103,14 @@ func TestRTCAndClusterAccess(t *testing.T) {
 	if w = req("GET", "/clusters", "", "", admin); w.Code != 200 || strings.Contains(w.Body.String(), "<script") {
 		t.Fatal("clusters render", w.Code)
 	}
+	w = req("GET", "/clusters?host=local&step=configure", "", "", admin)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "no mesh required") || !strings.Contains(w.Body.String(), `value="0"`) {
+		t.Fatal("local cluster configuration", w.Code)
+	}
+	w = req("GET", "/clusters?host=local&generate=1", "", "", admin)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Connect tunnelbun-dev to Applications") || !strings.Contains(w.Body.String(), "127.0.0.1:6443") {
+		t.Fatal("local cluster setup", w.Code, w.Body.String())
+	}
 	w = req("GET", room, "", "", alice)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "/rtc-client.js") || !strings.Contains(w.Header().Get("Content-Security-Policy"), "script-src 'self'") {
 		t.Fatal("RTC render", w.Code)
@@ -151,6 +163,214 @@ func TestRTCAndClusterAccess(t *testing.T) {
 	if w = req("GET", room, "", "", alice); w.Code != 404 || !strings.Contains(w.Body.String(), "Room unavailable") {
 		t.Fatal("missing room diagnostic", w.Code)
 	}
+	// Device-directed room and offline inbox. Admin cannot read Alice's inbox.
+	key := func(c string) string { return base64.StdEncoding.EncodeToString([]byte(strings.Repeat(c, 32))) }
+	laptop, e := st.EnrollAuthorized("home", "admin", core.JoinRequest{Name: "laptop", PublicKey: key("a")}, false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	phone, e := st.EnrollAuthorized("home", "alice", core.JoinRequest{Name: "phone", PublicKey: key("b")}, false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	_, e = st.EnrollAuthorized("p2p", "admin", core.JoinRequest{Name: "other-network", PublicKey: key("c")}, false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if w = form("/rtc-devices/check-in", url.Values{"csrf": {b}, "device": {phone.ID}}, alice); w.Code != 303 {
+		t.Fatal("check-in", w.Code)
+	}
+	w = req("GET", "/rtc?device="+laptop.ID, "", "", admin)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Recently available for RTC") || strings.Contains(w.Body.String(), "other-network</h3>") {
+		t.Fatal("directory", w.Code)
+	}
+	if w = req("GET", "/rtc?device="+phone.ID, "", "", admin); w.Code != 403 {
+		t.Fatal("non-owner read", w.Code)
+	}
+	// A non-admin's own communications page cannot enumerate any foreign
+	// device IDs, names, or owner mappings, even with URL parameters.
+	for _, path := range []string{"/rtc", "/rtc?device=" + phone.ID, "/rtc?device=" + phone.ID + "&target=" + laptop.ID + "&q=admin"} {
+		w = req("GET", path, "", "", alice)
+		body := w.Body.String()
+		if w.Code != 200 || !strings.Contains(body, "New message or call") || strings.Contains(body, laptop.ID) || strings.Contains(body, "laptop") || strings.Contains(body, "rtc-admin-directory") {
+			t.Fatal("non-admin directory leak", path, w.Code, body)
+		}
+	}
+	for _, path := range []string{"/rtc?contact=" + laptop.ID, "/rtc?person=admin"} {
+		if w = req("GET", path, "", "", alice); w.Code != 403 {
+			t.Fatal("admin contact shortcut leaked", path, w.Code)
+		}
+	}
+	w = req("GET", "/rtc?contact="+phone.ID, "", "", admin)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Contact phone") || !strings.Contains(w.Body.String(), laptop.ID) {
+		t.Fatal("admin device shortcut", w.Code)
+	}
+	w = req("GET", "/rtc?person=alice&device="+laptop.ID, "", "", admin)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `value="alice"`) {
+		t.Fatal("admin person shortcut", w.Code)
+	}
+	if w = req("GET", "/rtc?device="+laptop.ID, "", "", alice); w.Code != 403 {
+		t.Fatal("foreign device inbox", w.Code)
+	}
+	for _, path := range []string{"/devices", "/identity"} {
+		if w = req("GET", path, "", "", alice); w.Code != 403 {
+			t.Fatal("inventory route", path, w.Code)
+		}
+	}
+	direct := url.Values{"csrf": {b}, "device": {phone.ID}, "network": {"home"}, "target": {laptop.ID}, "mode": {"voice"}, "message": {"hello"}}
+	for _, path := range []string{"/rtc", "/rtc-devices/send"} {
+		if w = form(path, direct, alice); w.Code != 403 {
+			t.Fatal("raw device ID bypass", path, w.Code)
+		}
+	}
+	direct.Del("target")
+	direct.Set("recipient", "admin")
+	direct.Set("recipient_device", "other-network")
+	if w = form("/rtc", direct, alice); w.Code != 403 {
+		t.Fatal("cross network address", w.Code)
+	}
+	direct.Set("recipient_device", "laptop")
+	if w = form("/rtc-devices/send", direct, alice); w.Code != 303 {
+		t.Fatal("direct message", w.Code, w.Body.String())
+	}
+	w = req("GET", "/rtc?device="+laptop.ID, "", "", admin)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "hello") {
+		t.Fatal("direct message not received", w.Code)
+	}
+	direct.Del("recipient_device")
+	if w = form("/rtc", direct, alice); w.Code != 303 {
+		t.Fatal("user-addressed voice", w.Code, w.Body.String())
+	}
+	room = w.Header().Get("Location")
+	w = req("GET", room, "", "", admin)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Voice call") || !strings.Contains(w.Body.String(), "Join voice call") {
+		t.Fatal("voice intent", w.Code)
+	}
+	w = form("/rtc-devices/check-in", url.Values{"csrf": {a}, "device": {laptop.ID}, "heartbeat": {"1"}}, admin)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), room[len("/rtc/"):]) || !strings.Contains(w.Body.String(), "voice") || strings.Contains(w.Body.String(), phone.ID) {
+		t.Fatal("incoming call heartbeat", w.Code, w.Body.String())
+	}
+	sig(outsider, c, "join", "", 403)
+	sig(alice, b, "join", "", 200)
+	sig(admin, a, "join", "", 200)
+	sig(alice, b, "leave", "", 200)
+	direct.Set("mode", "video")
+	if w = form("/rtc", direct, alice); w.Code != 303 {
+		t.Fatal("video call", w.Code)
+	}
+	room = w.Header().Get("Location")
+	decline := url.Values{"csrf": {b}, "device": {phone.ID}, "room_id": {strings.TrimPrefix(room, "/rtc/")}}
+	if w = form("/rtc-devices/decline", decline, alice); w.Code != 404 {
+		t.Fatal("sender declined recipient invitation", w.Code)
+	}
+	decline.Set("csrf", a)
+	decline.Set("device", laptop.ID)
+	if w = form("/rtc-devices/decline", decline, admin); w.Code != 303 {
+		t.Fatal("recipient decline", w.Code)
+	}
+	sig(alice, b, "join", "", 404)
+	pushRequest := func(cookie *http.Cookie, csrf, device, action string) *httptest.ResponseRecorder {
+		raw, _ := json.Marshal(map[string]any{"CSRF": csrf, "Device": device, "Action": action, "Subscription": pushSub})
+		return req("POST", "/rtc-push", string(raw), "application/json", cookie)
+	}
+	if w = pushRequest(admin, a, phone.ID, "enable"); w.Code != 403 {
+		t.Fatal("registered other owner's push", w.Code)
+	}
+	if w = pushRequest(alice, "bad", phone.ID, "enable"); w.Code != 403 {
+		t.Fatal("push CSRF", w.Code)
+	}
+	if w = pushRequest(alice, b, phone.ID, "enable"); w.Code != 200 {
+		t.Fatal("push opt in", w.Code, w.Body.String())
+	}
+	if w = pushRequest(alice, b, phone.ID, "status"); w.Code != 200 || !strings.Contains(w.Body.String(), "true") {
+		t.Fatal("push status", w.Code)
+	}
+	send := url.Values{"csrf": {a}, "device": {laptop.ID}, "target": {phone.ID}, "message": {"<b>offline hello</b>"}}
+	if w = form("/rtc-devices/send", send, admin); w.Code != 303 {
+		t.Fatal("send", w.Code, w.Body.String())
+	}
+	select {
+	case endpoint := <-pushSink:
+		if endpoint != pushSub.Endpoint {
+			t.Fatal("wrong push subject")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no background push dispatched")
+	}
+	if w = pushRequest(alice, b, phone.ID, "disable"); w.Code != 200 {
+		t.Fatal("push disable", w.Code)
+	}
+	w = req("GET", "/rtc?device="+phone.ID, "", "", alice)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "&lt;b&gt;offline hello&lt;/b&gt;") {
+		t.Fatal("inbox", w.Code, w.Body.String())
+	}
+	nodeReq := func(token, method, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "/api/v1/nodes/"+phone.ID+"/inbox", strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	if w = nodeReq(laptop.Token, "GET", ""); w.Code != 403 {
+		t.Fatal("cross-device token", w.Code)
+	}
+	w = nodeReq(phone.Token, "GET", "")
+	var msgs []core.InboxMessage
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &msgs) != nil || len(msgs) != 1 {
+		t.Fatal("device polling", w.Code, w.Body.String())
+	}
+	raw, _ := json.Marshal(map[string]string{"ID": msgs[0].ID})
+	if w = nodeReq(phone.Token, "POST", string(raw)); w.Code != 200 {
+		t.Fatal("ack", w.Code)
+	}
+	w = form("/rtc", url.Values{"csrf": {a}, "network": {"home"}, "device": {laptop.ID}, "target": {phone.ID}}, admin)
+	if w.Code != 303 {
+		t.Fatal("targeted invite", w.Code)
+	}
+	room = w.Header().Get("Location")
+	w = req("GET", "/rtc?device="+phone.ID, "", "", alice)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), room) {
+		t.Fatal("missing targeted invite", w.Code)
+	}
+	sig(third, d, "join", "", 403)
+	sig(admin, a, "join", "", 200)
+	sig(alice, b, "join", "", 200)
+	if e = st.Revoke(phone.ID, "admin"); e != nil {
+		t.Fatal(e)
+	}
+	if w = nodeReq(phone.Token, "GET", ""); w.Code != 403 {
+		t.Fatal("revoked polling", w.Code)
+	}
+	sig(alice, b, "poll", "", 410)
+	// ZDR deliberately disables stored messages, including previously queued
+	// standard-mode content. It must not disable the original live room page.
+	z, err := newServer(context.Background(), st, Settings{BaseURL: "https://tunnelbun.local:8443", IdentityStore: testIdentity(t, filepath.Join(dir, "identity.json"), pw), Inbox: &testInbox{}, Push: pushRepo, PushSender: pushSender, ZeroDataRetention: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h = z
+	za, zc, _ := login("admin", "")
+	if w = pushRequest(za, zc, laptop.ID, "enable"); w.Code != 403 {
+		t.Fatal("ZDR allowed push", w.Code)
+	}
+	w = req("GET", "/rtc?device="+laptop.ID, "", "", za)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Stored inbox messages are unavailable") {
+		t.Fatal("ZDR directory", w.Code)
+	}
+	if w = form("/rtc-devices/send", url.Values{"csrf": {zc}, "device": {laptop.ID}, "target": {phone.ID}, "message": {"secret"}}, za); w.Code != 403 {
+		t.Fatal("ZDR send", w.Code)
+	}
+	r := httptest.NewRequest("GET", "/api/v1/nodes/"+laptop.ID+"/inbox", nil)
+	r.Header.Set("Authorization", "Bearer "+laptop.Token)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 403 {
+		t.Fatal("ZDR poll", w.Code)
+	}
+	if w = form("/rtc", url.Values{"csrf": {zc}, "network": {"home"}}, za); w.Code != 303 {
+		t.Fatal("ZDR live room", w.Code)
+	}
+
 }
 func TestClusterValidationAndScript(t *testing.T) {
 	v := clusterView{Name: "tunnelbun-dev", Servers: "1", Agents: "2", Port: "6443", Pods: "10.42.0.0/16", Services: "10.43.0.0/16", Docker: "172.31.240.0/24"}
@@ -295,5 +515,27 @@ exec(compile(source, 'generated-preflight', 'exec'))
 				t.Fatalf("expected conflict %s; got %v: %s", tc.conflict, err, out)
 			}
 		})
+	}
+}
+
+func TestClusterLocalScript(t *testing.T) {
+	v := clusterView{Local: true, Name: "tunnelbun-dev", Servers: "1", Agents: "0", Port: "6443", Pods: "10.42.0.0/16", Services: "10.43.0.0/16", Docker: "172.31.240.0/24"}
+	a, b, p, e := validateCluster(v, core.Data{})
+	if e != nil {
+		t.Fatal(e)
+	}
+	script := clusterScript(v, "127.0.0.1", "", a, b, p)
+	for _, want := range []string{"mode='local'", "ip='127.0.0.1'", "--api-port \"127.0.0.1:$port\"", "connection-specific command shown in Applications", "export KUBECONFIG=", "--kubeconfig"} {
+		if !strings.Contains(script, want) {
+			t.Fatal("missing", want)
+		}
+	}
+	if _, e := exec.LookPath("bash"); e == nil {
+		cmd := exec.Command("bash", "-n")
+		body := strings.SplitN(script, "bash -s <<'TUNNELBUN_K3D_SETUP'\n", 2)
+		cmd.Stdin = strings.NewReader(strings.TrimSuffix(body[1], "TUNNELBUN_K3D_SETUP\n"))
+		if out, e := cmd.CombinedOutput(); e != nil {
+			t.Fatal(e, string(out))
+		}
 	}
 }

@@ -1,0 +1,373 @@
+{{template "head" .Layout}}
+<div class="private-ai">
+<p class="breadcrumb"><a href="/">Overview</a> / Private AI</p>
+<div class="heading">
+    <div>
+        <h1>{{if .ManageOnly}}Private AI workspaces{{else}}Private AI{{end}}</h1>
+        <p class="muted">Set up Pipkin and vLLM together on your own GPU. Choose a cluster, select a model and open your private workspace.</p>
+    </div>
+    <div class="actions">
+        {{if .ManageOnly}}<a class="button" href="/quickstart-ai?guided=1&amp;connector={{.Connector}}">New workspace</a>{{else}}<a class="button quiet" href="/quickstart-ai?guided=1&amp;mode=manage&amp;connector={{.Connector}}">Manage workspaces{{if .Watches}} ({{len .Watches}}){{end}}</a>{{end}}
+        <a href="/privacy">Data retention</a>
+    </div>
+</div>
+{{if not .ManageOnly}}
+<nav class="ai-steps" aria-label="Deployment steps">
+    <a href="#cluster" {{if or (not .Context) .GPU.Blocked}}aria-current="step"{{end}}>1. Cluster</a>
+    {{if and .Context (not .Resolved) (not .GPU.Blocked)}}<a href="#models" aria-current="step">2. Model</a><a href="#configure">3. Settings</a>{{else}}<span>2. Model</span><span>3. Settings</span>{{end}}
+    {{if .Resolved}}<a href="#review" aria-current="step">4. {{if .Plan}}Launch{{else}}Review{{end}}</a>{{else}}<span>4. Review</span>{{end}}
+</nav>
+{{end}}
+{{if .FormError}}<aside class="error" role="alert" id="review"><strong>Check your deployment settings</strong><p>{{.FormError}}</p></aside>{{end}}
+<section class="panel" id="cluster">
+    <h2>{{if .ManageOnly}}Choose a cluster{{else}}1. Choose a cluster{{end}}</h2>
+    {{if .NetworkHintLabel}}<p class="muted">Opened from {{.NetworkHintLabel}}. Choose a cluster on that mesh, or explicitly select a different private or local cluster.</p>{{end}}
+    {{if .Connector}}{{if not .Context}}<aside>The selected connection is not ready for Private AI. <a href="{{.ConnectionURL}}">Check connection</a> or select another cluster.</aside>{{end}}{{end}}
+    {{if .Clusters}}
+    <form method="get" action="/quickstart-ai" class="ai-search">
+        <input type="hidden" name="guided" value="1">
+        {{if .NetworkHint}}<input type="hidden" name="network" value="{{.NetworkHint}}">{{end}}
+        {{if not .ManageOnly}}
+        <input type="hidden" name="model" value="{{.Model}}">
+        <input type="hidden" name="name" value="{{.Name}}">
+        <input type="hidden" name="retention" value="{{.Retention}}">
+        <input type="hidden" name="pipkin_ref" value="{{.PipkinRef}}">
+        <input type="hidden" name="revision" value="{{.Revision}}">
+        <input type="hidden" name="memory" value="{{.Memory}}">
+        <input type="hidden" name="length" value="{{.ContextLength}}">
+        <input type="hidden" name="storage" value="{{.Storage}}">
+        <input type="hidden" name="pvc" value="{{.PVC}}">
+        <input type="hidden" name="vllm_ref" value="{{.VLLMRef}}">
+        {{end}}
+        {{if .ManageOnly}}<input type="hidden" name="mode" value="manage">{{end}}
+        <label>Connected Kubernetes cluster
+            <select name="connector" required>
+                <option value="">Choose a cluster</option>
+                {{range .Clusters}}
+                <option value="{{.ID}}" {{if eq .ID $.Connector}}selected{{end}}>{{.Label}} · {{.Context}} · {{if eq .Target "cluster-local"}}Local{{else}}Mesh: {{.Network}}{{end}}{{if .GPU.Blocked}} · GPU setup needed{{else if .GPU.Known}} · GPU registered{{end}}</option>
+                {{end}}
+            </select>
+        </label>
+        <button class="quiet">{{if .Context}}Switch cluster{{else}}Continue{{end}}</button>
+    </form>
+    {{else}}
+    <p>You'll need a connected GPU-capable Kubernetes cluster. Choose the setup that fits your machine.</p>
+    <div class="cards ai-models">
+        <article>
+            <h3>Set up my computer</h3>
+            <p>Prepare NVIDIA Docker support, create a private GPU development cluster and connect it to Tunnelbun.</p>
+            <a class="button" href="{{.NewGPUURL}}">Set up GPU cluster</a>
+        </article>
+        <article>
+            <h3>Use an existing cluster</h3>
+            <p>Connect your existing Kubernetes context, check its GPU resources and continue here.</p>
+            <a class="button quiet" href="{{.NewConnectionURL}}">Connect a cluster</a>
+        </article>
+    </div>
+    {{end}}
+    {{if .Context}}<p><strong>Selected:</strong> {{.Context}} · {{if eq .Target "cluster-local"}}Local API{{else}}Private mesh API{{end}}. {{if not .ManageOnly}}GPU runtime and storage are verified on the cluster before download.{{end}}</p>{{end}}
+    {{if and .Context (not .ManageOnly)}}
+    <div class="ai-release">
+        <div class="heading">
+            <div><h3>GPU readiness</h3>
+                {{if .GPU.Known}}
+                    {{if .GPU.Blocked}}<span class="status-pill warn">GPU setup required</span>{{else}}<span class="status-pill good">{{.GPU.Ready}} GPU resources on ready nodes</span>{{end}}
+                {{else}}<span class="status-pill warn">GPU readiness unknown</span>{{end}}
+            </div>
+            <a class="button quiet" href="{{.GPUURL}}">{{if .GPU.Blocked}}Fix GPU setup{{else}}Check GPU readiness{{end}}</a>
+        </div>
+        <p>{{.GPU.Message}}</p>
+        {{if not .GPU.Known}}<p class="muted">You can configure a deployment, but local GPU checks must pass before any namespace or model storage is created.</p>{{end}}
+    </div>
+    {{end}}
+    {{if .Clusters}}<div class="actions"><a class="button quiet" href="{{.NewConnectionURL}}">Connect another cluster</a><a href="{{.NewGPUURL}}">Prepare a new GPU cluster</a></div>{{end}}
+    {{if not .ManageOnly}}
+    <details>
+        <summary>Advanced deployment options</summary>
+        <p>Use these only when you need to manage the runtime, network and immutable inputs yourself.</p>
+        <p><a href="{{.NativeURL}}">Managed Linux VPN workload</a> · <a href="/quickstart-ai?target=cluster-local&amp;legacy=1">Manual Kubernetes setup</a></p>
+    </details>
+    {{end}}
+</section>
+{{if .SavedPlans}}
+<section class="panel">
+    <h2>Saved deployment settings</h2>
+    <p>Review the original pinned inputs without re-entering them. Check existing workspace status before launching; an interrupted terminal deployment is not automatically replayed.</p>
+    {{range .SavedPlans}}
+    <p><strong>{{.Namespace}}</strong> · {{.Model}} <a href="{{.URL}}">Resume review</a></p>
+    {{end}}
+</section>
+{{end}}
+{{if .OfflineWorkspaces}}
+<section class="panel">
+    <h2>Workspaces awaiting a connection</h2>
+    <p>These workspaces are still tracked. Reconnect their computer to refresh status; do not deploy a replacement just to recover tracking.</p>
+    {{range .OfflineWorkspaces}}
+    <article>
+        <h3>{{.Namespace}} · {{.Label}}</h3>
+        <a href="/applications?connector={{.Connector}}">Check connection</a>
+        <form method="post" action="/quickstart-ai/watch" class="actions">
+            {{template "csrf" $}}
+            <input type="hidden" name="connector" value="{{.Connector}}">
+            <input type="hidden" name="namespace" value="{{.Namespace}}">
+            <button class="quiet" name="action" value="forget">Stop tracking (does not stop workload)</button>
+        </form>
+    </article>
+    {{end}}
+</section>
+{{end}}
+{{if .Context}}
+{{if not .ManageOnly}}
+{{if and (not .Resolved) (not .GPU.Blocked)}}
+<section class="panel" id="models">
+    <h2>2. Choose a model</h2>
+    <p>Start with a small model to verify your GPU. You can search the public Hugging Face catalogue without knowing repository paths or commit hashes.</p>
+    <form method="get" action="/quickstart-ai#models" class="ai-search">
+        {{if .NetworkHint}}<input type="hidden" name="network" value="{{.NetworkHint}}">{{end}}
+        <input type="hidden" name="guided" value="1">
+        <input type="hidden" name="connector" value="{{.Connector}}">
+        <input type="hidden" name="name" value="{{.Name}}">
+        <input type="hidden" name="model" value="{{.Model}}">
+        <input type="hidden" name="retention" value="{{.Retention}}">
+        <input type="hidden" name="pipkin_ref" value="{{.PipkinRef}}">
+        <input type="hidden" name="revision" value="{{.Revision}}">
+        <input type="hidden" name="memory" value="{{.Memory}}">
+        <input type="hidden" name="length" value="{{.ContextLength}}">
+        <input type="hidden" name="storage" value="{{.Storage}}">
+        <input type="hidden" name="pvc" value="{{.PVC}}">
+        <input type="hidden" name="vllm_ref" value="{{.VLLMRef}}">
+        <label>Search AI models<input name="search" value="{{.Search}}" placeholder="Qwen, Llama, Mistral..." maxlength="80" required></label>
+        <button class="quiet">Search Hugging Face</button>
+    </form>
+    {{if .SearchError}}<aside>{{.SearchError}}</aside>{{end}}
+    {{if .Search}}<h3>Search results</h3>{{if not .Results}}<p>No public results shown. Try another name or choose a suggested model.</p>{{end}}{{end}}
+    <div class="cards ai-models">
+        {{range .Results}}
+        <article {{if eq .ID $.Model}}class="ai-selected"{{end}}>
+            <h3>{{.ID}}</h3><p>{{.SizeText}} · {{.License}}</p>
+            <p>{{.Downloads}} downloads · Compatibility checked on review. <a href="https://huggingface.co/{{.ID}}" rel="noreferrer">Model card</a></p>
+            <a class="button quiet" href="{{$.ModelURL .ID}}">{{if eq .ID $.Model}}Selected · configure{{else}}Choose model{{end}}</a>
+        </article>
+        {{end}}
+    </div>
+    <h3>Suggested starting points</h3>
+    <div class="cards ai-models">
+        <article {{if eq .Model "Qwen/Qwen3-0.6B"}}class="ai-selected"{{end}}>
+            <span class="status-pill good">Small GPU</span>
+            <h3>Qwen3 0.6B</h3>
+            <p>A lightweight first deployment to check that your GPU works.</p>
+            <a class="button quiet" href="{{.ModelURL "Qwen/Qwen3-0.6B"}}">{{if eq .Model "Qwen/Qwen3-0.6B"}}Selected · configure{{else}}Choose model{{end}}</a>
+        </article>
+        <article {{if eq .Model "Qwen/Qwen3-4B-AWQ"}}class="ai-selected"{{end}}>
+            <h3>Qwen3 4B AWQ</h3>
+            <p>Quantized model for lower memory usage. A good next step for a laptop GPU.</p>
+            <a class="button quiet" href="{{.ModelURL "Qwen/Qwen3-4B-AWQ"}}">{{if eq .Model "Qwen/Qwen3-4B-AWQ"}}Selected · configure{{else}}Choose model{{end}}</a>
+        </article>
+        <article {{if eq .Model "Qwen/Qwen3-8B"}}class="ai-selected"{{end}}>
+            <h3>Qwen3 8B</h3>
+            <p>For larger GPUs. Check available memory before deploying.</p>
+            <a class="button quiet" href="{{.ModelURL "Qwen/Qwen3-8B"}}">{{if eq .Model "Qwen/Qwen3-8B"}}Selected · configure{{else}}Choose model{{end}}</a>
+        </article>
+    </div>
+</section>
+<section class="panel" id="configure">
+    <h2>3. Configure your workspace</h2>
+    <p>Defaults create a fresh private namespace and model storage. No manual commit hash or container URL is required.</p>
+    <form method="get" action="/quickstart-ai#review">
+        {{if .NetworkHint}}<input type="hidden" name="network" value="{{.NetworkHint}}">{{end}}
+        <input type="hidden" name="guided" value="1">
+        <input type="hidden" name="connector" value="{{.Connector}}">
+        <input type="hidden" name="preview" value="1">
+        <input type="hidden" name="pvc" value="{{.PVC}}">
+        <label>Selected model<input name="model" value="{{.Model}}" required maxlength="200"><small>Choose above, or paste a public Hugging Face model link. The exact revision is resolved on review.</small></label>
+        <fieldset>
+            <legend>Data retention</legend>
+            <label><input type="radio" name="retention" value="zdr" {{if eq .Retention "zdr"}}checked{{end}}> Zero data retention (recommended)</label>
+            <p>Temporary isolated session with local-only access, memory-backed application state and an eight-hour maximum. Admitted hardware and runtime controls are required. Downloaded model weights remain on disk.</p>
+            {{if not .ZDR}}<label><input type="radio" name="retention" value="standard" {{if eq .Retention "standard"}}checked{{end}}> Standard — long-running workspace; data may be retained and pod replacement can discard local workspace files</label>{{end}}
+        </fieldset>
+        <div class="ai-release">
+            <div class="heading">
+                <div>
+                    <h3>Pipkin</h3>
+                    <p class="muted">{{if .PipkinConfigured}}Administrator-selected releases{{else}}Published by JakeKalstad · <a href="https://github.com/JakeKalstad/pipkin/pkgs/container/pipkin" rel="noreferrer">GitHub Container Registry</a>{{end}}</p>
+                </div>
+                {{if not .PipkinConfigured}}<a href="{{.ReleaseURL}}">Refresh versions</a>{{end}}
+            </div>
+            <label>Pipkin release
+                <select name="pipkin_ref">
+                    {{if not .PipkinChoices}}<option value="">Choose a reviewed digest below</option>{{end}}
+                    {{range .PipkinChoices}}
+                    <option value="{{.Ref}}" {{if eq .Ref $.PipkinRef}}selected{{end}}>{{.Label}}</option>
+                    {{end}}
+                </select>
+                <small>{{if not .PipkinConfigured}}Newest stable releases are listed first. {{end}}Versions are pinned to a digest at review; existing deployments never update automatically.</small>
+            </label>
+            {{if .PipkinNotice}}<p class="notice ai-inline-notice" role="status">{{.PipkinNotice}}</p>{{end}}
+        </div>
+        <details {{if or .FormError .VLLMOverride .PipkinOverride}}open{{end}}>
+            <summary>Advanced settings (optional)</summary>
+            <p>Override the recommended resource limits, vLLM release or immutable image references. Use only trusted, compatible builds.</p>
+            <div class="form-grid">
+                <label>New dedicated namespace<input name="name" value="{{.Name}}" maxlength="32" required><small>Created automatically; existing namespaces are not reused.</small></label>
+                <label>vLLM release
+                    <select name="vllm_ref">
+                        {{range .VLLMChoices}}<option value="{{.Ref}}" {{if eq .Ref $.VLLMRef}}selected{{end}}>{{.Ref}}</option>{{end}}
+                    </select>
+                </label>
+                <label>Exact model commit<input name="revision" value="{{.Revision}}" maxlength="40" placeholder="Automatically resolve latest revision"></label>
+                <label>System memory limit (MiB)<input type="number" name="memory" value="{{.Memory}}" min="2048" max="1048576" placeholder="Recommended from model size"></label>
+                <label>Context length (tokens)<input type="number" name="length" value="{{.ContextLength}}" min="256" max="262144" placeholder="Recommended from model size"></label>
+                <label>Model storage (GiB)<input type="number" name="storage" value="{{.Storage}}" min="5" max="500" placeholder="At least 20 GiB; based on model size"></label>
+                <label>vLLM reviewed digest override<input name="image_override" value="{{.VLLMOverride}}" maxlength="280" placeholder="registry/repository@sha256:…"></label>
+                <label>Pipkin reviewed digest override<input name="pipkin_override" value="{{.PipkinOverride}}" maxlength="280" placeholder="registry/repository@sha256:…"></label>
+            </div>
+        </details>
+        {{if .GPU.Blocked}}<a class="button" href="{{.GPUURL}}">Complete GPU setup before reviewing</a>{{else}}<button>Review deployment</button>{{end}}
+    </form>
+</section>
+{{end}}
+{{if .Resolved}}
+<section class="panel" id="review">
+    <h2>4. {{if .Plan}}Deploy and verify{{else}}Confirm deployment{{end}}</h2>
+    <div class="ai-review-grid">
+        <div><small>Cluster</small><strong>{{.Context}}</strong></div>
+        <div><small>Workspace namespace</small><strong>{{.Name}}</strong></div>
+        <div><small>AI model</small><strong>{{.Model}}</strong><small>{{.ResolvedModel.SizeText}} · licence: {{.ResolvedModel.License}}</small></div>
+        <div><small>Retention</small><strong>{{if eq .Retention "zdr"}}Zero data retention{{else}}Standard{{end}}</strong><small>Private, localhost access</small></div>
+        <div><small>Pipkin release</small><strong>{{.PipkinRef}}</strong></div>
+        <div><small>vLLM release</small><strong>{{.VLLMRef}}</strong></div>
+    </div>
+    <p>1 NVIDIA GPU · {{.Memory}} MiB system memory · {{.ContextLength}} context tokens · {{.StorageGiB}} GiB model storage. {{if gt .MinVRAM 0}}Estimated minimum free GPU memory: {{.MinVRAM}} GiB.{{else}}The model size was not reported; GPU memory fit is unknown.{{end}} Actual free VRAM and CUDA are checked by a scheduled GPU probe before the model download.</p>
+    <details {{if not .Plan}}open{{end}}>
+        <summary>Immutable deployment inputs</summary>
+        <dl><dt>Model revision</dt><dd><code>{{.Revision}}</code></dd><dt>vLLM</dt><dd><code>{{.Image}}</code></dd><dt>Pipkin</dt><dd><code>{{.PipkinImage}}</code></dd></dl>
+    </details>
+    {{if not .Plan}}
+    <form method="post" action="/quickstart-ai/confirm#review">
+        {{template "csrf" .}}
+        {{if .NetworkHint}}<input type="hidden" name="network" value="{{.NetworkHint}}">{{end}}
+        <input type="hidden" name="guided" value="1">
+        <input type="hidden" name="connector" value="{{.Connector}}">
+        <input type="hidden" name="preview" value="1">
+        <input type="hidden" name="confirm" value="1">
+        <input type="hidden" name="model" value="{{.Model}}">
+        <input type="hidden" name="revision" value="{{.Revision}}">
+        <input type="hidden" name="name" value="{{.Name}}">
+        <input type="hidden" name="retention" value="{{.Retention}}">
+        <input type="hidden" name="memory" value="{{.Memory}}">
+        <input type="hidden" name="length" value="{{.ContextLength}}">
+        <input type="hidden" name="storage" value="{{.StorageGiB}}">
+        <input type="hidden" name="pvc" value="{{.PVC}}">
+        <input type="hidden" name="image_override" value="{{.Image}}">
+        <input type="hidden" name="pipkin_override" value="{{.PipkinImage}}">
+        <label><input type="checkbox" name="reviewed" value="1" required> I have reviewed the model licence and resolved application image provenance, and verified that these releases support the selected retention policy.</label>
+        <div class="actions"><button>Prepare deployment and track workspace</button><a class="button quiet" href="{{.EditURL}}">Edit settings</a></div>
+    </form>
+    {{else}}
+    <h3>Launch from your management machine</h3>
+    <p>Run this block on the trusted Kubernetes management machine using the kubeconfig from cluster setup (export KUBECONFIG to its path if you used a dedicated file). The API endpoint is verified before any changes. It reports actual progress in the terminal and stops on errors. It also installs a named-resource Role for this connector, allowing only AI status and stop/resume operations in the new namespace. GPU capacity, default storage, CNI isolation and node retention must be suitable; no public listener or cluster-admin connector permission is added.</p>
+    <form method="post" action="/quickstart-ai/watch" target="_blank">
+        {{template "csrf" .}}
+        <input type="hidden" name="connector" value="{{.Connector}}">
+        <input type="hidden" name="namespace" value="{{.Name}}">
+        <button class="quiet" name="action" value="watch">Track live deployment status / open workspace</button>
+    </form>
+    <pre class="ai-launch-command" tabindex="0">{{.Script}}</pre>
+    <p>When the terminal reports readiness, open <a href="http://127.0.0.1:8787">Pipkin on this machine</a>. Keep the port-forward running. {{if eq .Retention "zdr"}}Closing the original session stops and retires the temporary Job; model files remain.{{end}}</p>
+    {{end}}
+</section>
+{{end}}
+{{end}}
+{{if or .ManageOnly .Plan}}
+<section class="panel" id="lifecycle">
+    <div class="heading">
+        <div><h2>Manage a deployed AI workspace</h2></div>
+        <a class="button quiet" href="/quickstart-ai?guided=1&amp;mode=manage&amp;connector={{.Connector}}&amp;manage={{.LifecycleNS}}#lifecycle">Refresh status</a>
+    </div>
+    <p>Track a workspace to see its latest Kubernetes-reported stage. Refresh the page to update; status never includes prompts, logs or file contents. Tracking survives controller restarts; readiness requires a fresh connector report. Stop during initial download is best-effort; cancel the original terminal command as well. Retiring a ZDR session discards its temporary application state. Model weights remain.</p>
+    <form method="post" action="/quickstart-ai/watch" class="ai-search">
+        {{template "csrf" .}}
+        <input type="hidden" name="connector" value="{{.Connector}}">
+        <details><summary>Track an existing workspace manually</summary><label>Track namespace<input name="namespace" value="{{.LifecycleNS}}" placeholder="ai-..." maxlength="32" required></label>
+        <button class="quiet" name="action" value="watch">Track workspace</button></details>
+    </form>
+    {{if .AILastResult}}<aside>{{.AILastResult}}</aside>{{end}}
+    {{if not .Watches}}<p class="muted">No tracked workspaces on this cluster yet. New deployments are tracked at confirmation. To recover an older workspace, use manual tracking above.</p>{{end}}
+    <div class="cards ai-models">
+        {{range .Watches}}
+        <article>
+            <h3>{{.Namespace}}</h3>
+            {{if .Fresh}}<span class="status-pill {{if eq .Status.Phase "ready"}}good{{else if eq .Status.Phase "failed"}}danger{{else}}warn{{end}}">{{.Status.Phase}}</span>{{else}}<span class="status-pill warn">Waiting for report</span>{{end}}
+            <p>{{.Message}}</p>
+            {{if and .Fresh .Status.PipkinImage}}<details><summary>Deployed Pipkin image</summary><p><code>{{.Status.PipkinImage}}</code></p></details>{{end}}
+            {{if .Fresh}}<p class="muted">Last checked {{.Seen.Format "2006-01-02 15:04 UTC"}}</p>{{end}}
+            <a class="button quiet" href="/quickstart-ai?guided=1&amp;connector={{$.Connector}}&amp;manage={{.Namespace}}#lifecycle">Manage workspace</a>
+            {{if and .Fresh .Status.PipkinImage (eq .Status.Phase "ready")}}
+            <a href="/quickstart-ai?guided=1&amp;connector={{$.Connector}}&amp;manage={{.Namespace}}&amp;versions=1#ai-releases">Check Pipkin versions</a>
+            {{end}}
+            <form method="post" action="/quickstart-ai/watch" class="actions">
+                {{template "csrf" $}}
+                <input type="hidden" name="connector" value="{{$.Connector}}">
+                <input type="hidden" name="namespace" value="{{.Namespace}}">
+                {{if and .Fresh (not $.AIBusy) (ne .Status.Phase "unavailable") (ne .Status.Phase "empty")}}
+                    {{if and (eq .Status.Phase "paused") (eq .Status.Mode "standard") (not $.ZDR)}}<button name="action" value="resume">Resume</button>{{else}}<button class="quiet" name="action" value="stop">Stop / retire session</button>{{end}}
+                {{end}}
+                {{if not $.AIBusy}}<button class="quiet" name="action" value="forget">Stop tracking</button>{{end}}
+            </form>
+        </article>
+        {{end}}
+    </div>
+
+    <form method="get" action="/quickstart-ai#lifecycle">
+        {{if .NetworkHint}}<input type="hidden" name="network" value="{{.NetworkHint}}">{{end}}
+        <input type="hidden" name="guided" value="1">
+        <input type="hidden" name="connector" value="{{.Connector}}">
+        <details><summary>Advanced: manage by namespace</summary><label>Dedicated AI namespace<input name="manage" value="{{.LifecycleNS}}" placeholder="ai-..." maxlength="32" required></label>
+        <button class="quiet">Manage workspace</button></details>
+    </form>
+    {{if .UpdateCheck}}
+    <div class="ai-release" id="ai-releases">
+        <h3>Pipkin releases · {{.LifecycleNS}}</h3>
+        {{if .CurrentPipkin}}<p><strong>Deployed image</strong><br><code>{{.CurrentPipkin}}</code></p>{{end}}
+        {{if .UpdateChoices}}
+        <form method="get" action="/quickstart-ai#ai-releases" class="ai-search">
+            {{if .NetworkHint}}<input type="hidden" name="network" value="{{.NetworkHint}}">{{end}}
+        <input type="hidden" name="guided" value="1">
+            <input type="hidden" name="connector" value="{{.Connector}}">
+            <input type="hidden" name="manage" value="{{.LifecycleNS}}">
+            <input type="hidden" name="versions" value="1">
+            <label>Compare a release
+                <select name="update_ref">
+                    {{range .UpdateChoices}}<option value="{{.Ref}}" {{if eq .Ref $.UpdateRef}}selected{{end}}>{{.Label}}</option>{{end}}
+                </select>
+            </label>
+            <button class="quiet">Review release</button>
+        </form>
+        {{end}}
+        {{if .UpdateDigest}}<p><strong>Selected image</strong><br><code>{{.UpdateDigest}}</code></p>{{end}}
+        {{if .UpdateNotice}}<p role="status">{{.UpdateNotice}}</p>{{end}}
+        {{if .UpdateCommand}}
+        <aside class="notice">Changing Pipkin replaces its pod. Export any important workspace files first. Model storage and network policies are not changed. Review <a href="https://github.com/JakeKalstad/pipkin/releases" rel="noreferrer">Pipkin releases</a> for compatibility before running the command.</aside>
+        <details><summary>Apply reviewed version locally</summary><pre tabindex="0">{{.UpdateCommand}}</pre></details>
+        <details><summary>Roll back to the previous image</summary><pre tabindex="0">{{.RollbackCommand}}</pre><p>Rollback does not restore lost workspace files or undo application-level changes.</p></details>
+        {{else if eq .CurrentMode "zdr"}}
+        <a class="button quiet" href="/quickstart-ai?guided=1&amp;connector={{.Connector}}&amp;pipkin_ref={{.UpdateRef}}">Create a new ZDR workspace</a>
+        {{end}}
+    </div>
+    {{end}}
+    {{if .Lifecycle}}<div>
+        <p>Run commands locally with the same kubeconfig. They verify the namespace was created by the guided wizard before modifying workloads. Model storage is retained.</p>
+        <p><a href="/quickstart-ai?guided=1&amp;connector={{.Connector}}&amp;manage={{.LifecycleNS}}&amp;versions=1#ai-releases">Check Pipkin versions</a></p>
+        <details open><summary>Check deployment progress and health</summary><pre>{{.StatusCommand}}</pre></details>
+        <details><summary>Stop workspace or retire ZDR session</summary><pre>{{.StopCommand}}</pre></details>
+        {{if not .ZDR}}
+        <details><summary>Resume standard workspace</summary><pre>{{.ResumeCommand}}</pre></details>
+        <details><summary>Open standard workspace privately</summary><pre>{{.OpenCommand}}</pre></details>
+        {{end}}
+    </div>{{end}}
+</section>
+{{end}}
+{{end}}
+</div>
+{{template "foot" .Layout}}

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"tunnelbun/internal/core"
+	"tunnelbun/internal/identity"
 )
 
 type setupView struct {
@@ -55,7 +56,11 @@ func (s *Server) downloadAgent(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("file")
 	if name == "ca.crt" && len(s.settings.PrivateCA) > 0 {
 		if _, _, ok := s.idp.Auth(r); !ok {
-			fail(w, 403)
+			if browserNavigation(r) {
+				http.Redirect(w, r, identity.BrowserLoginURL("/connect", false), http.StatusSeeOther)
+			} else {
+				fail(w, 403)
+			}
 			return
 		}
 		w.Header().Set("Content-Type", "application/x-pem-file")
@@ -127,7 +132,7 @@ func (s *Server) installCommand(network, name, endpoint string, upgrade ...bool)
 	} else {
 		b.WriteString("sudo install -d -m 0700 -o root -g root /var/lib/tunnelbun-agent\n")
 	}
-	b.WriteString("sudo install -m 0755 \"$work/tunnelbunctl\" /usr/local/bin/tunnelbunctl\nsudo install -m 0644 \"$work/tunnelbunctl.service\" /etc/systemd/system/tunnelbunctl.service\nsudo install -m 0755 \"$work/tunnelbun-dns-refresh\" /usr/local/sbin/tunnelbun-dns-refresh\nfor unit in tunnelbun-dns.service tunnelbun-dns-refresh.service tunnelbun-dns-refresh.timer; do\n  sudo install -m 0644 \"$work/$unit\" \"/etc/systemd/system/$unit\"\ndone\n")
+	b.WriteString("sudo install -m 0755 \"$work/tunnelbunctl\" /usr/local/bin/tunnelbunctl\nsudo install -m 0644 \"$work/tunnelbunctl.service\" /etc/systemd/system/tunnelbunctl.service\nsudo install -m 0755 \"$work/tunnelbun-dns-refresh\" /usr/local/sbin/tunnelbun-dns-refresh\nfor unit in tunnelbun-dns.service tunnelbun-dns-refresh.service tunnelbun-dns-refresh.timer tunnelbun-mdns-overlay.service; do\n  sudo install -m 0644 \"$work/$unit\" \"/etc/systemd/system/$unit\"\ndone\n")
 	if updating {
 		b.WriteString("sudo systemctl daemon-reload\nsudo systemctl restart tunnelbunctl.service\nsudo systemctl is-active tunnelbunctl.service\nif systemctl is-enabled --quiet tunnelbun-dns.service; then sudo systemctl start tunnelbun-dns-refresh.service; sudo systemctl start tunnelbun-dns.service; fi\n)\n")
 		return b.String()
@@ -152,12 +157,7 @@ func (s *Server) setupGateway(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) renderGatewaySetup(w http.ResponseWriter, r *http.Request, message string, status int, preserve bool) {
 	l := s.layout(r, "Gateway setup", "network")
-	if l.User == "" {
-		http.Redirect(w, r, "/login", 303)
-		return
-	}
-	if !l.Admin {
-		fail(w, 403)
+	if _, ok := s.requireAdmin(w, r); !ok {
 		return
 	}
 	data := s.store.Snapshot()

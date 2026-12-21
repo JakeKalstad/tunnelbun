@@ -1,0 +1,10 @@
+{{template "head" .Layout}}
+<section class="panel">
+    <h1>{{.Heading}}</h1>
+    <p>{{.Message}}</p>
+    <div class="actions">
+        <a class="button" href="{{.ReturnURL}}">{{.ReturnLabel}}</a>
+        <a class="button quiet" href="/docs">Get help</a>
+    </div>
+</section>
+{{template "foot" .Layout}}

@@ -3,8 +3,7 @@ package control
 import "net/http"
 
 func (s *Server) privacyPage(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.auth(r); !ok {
-		fail(w, 403)
+	if _, ok := s.requireAdmin(w, r); !ok {
 		return
 	}
 	renderHTML(w, "privacy.html", struct {

@@ -3,6 +3,7 @@ package relational
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"os"
 	"time"
@@ -40,6 +41,9 @@ func networkRows(d core.Data) []rowSet {
 	rules := table("access_rules", "network_id source destination protocol port position", 5)
 	keys := table("automation_keys", "token_hash id name owner network_id scope expires identity_version service", 1)
 	hosts := table("execution_hosts", "id name token_hash revoked", 1)
+	watches := table("ai_workspace_watches", "host_id namespace", 2)
+	setups := table("cluster_setup_jobs", "host_id phase status updated_at", 1)
+	plans := table("ai_launch_plans", "host_id namespace plan_json", 2)
 	workloads := table("execution_workloads", "host_id name deployment_id runtime desired_state revision", 2)
 	prefixes := map[string]string{}
 	for i, n := range d.Networks {
@@ -84,11 +88,21 @@ func networkRows(d core.Data) []rowSet {
 	}
 	for _, h := range d.ExecutionHosts {
 		hosts.add(h.ID, h.Name, h.TokenHash, h.Revoked)
+		if !h.Revoked && h.ClusterSetup.Valid() {
+			setups.add(h.ID, h.ClusterSetup.Phase, h.ClusterSetup.Status, date(h.ClusterSetup.At))
+		}
+		for _, ns := range h.AIWorkspaces {
+			watches.add(h.ID, ns)
+			if p, ok := h.AIPlans[ns]; ok && p.Valid() && !h.Revoked {
+				raw, _ := json.Marshal(p)
+				plans.add(h.ID, ns, string(raw))
+			}
+		}
 		for _, w := range h.Workloads {
 			workloads.add(h.ID, w.Name, w.Generation, "", w.Desired, w.Revision)
 		}
 	}
-	return []rowSet{networks, retired, nodes, tombstones, gateways, invites, dns, dnsRules, access, rules, keys, hosts, workloads}
+	return []rowSet{networks, retired, nodes, tombstones, gateways, invites, dns, dnsRules, access, rules, keys, hosts, workloads, watches, setups, plans}
 }
 func (r *NetworkRepository) Initialize(next core.Data) error {
 	return r.commit(core.Data{}, next, true)
@@ -186,7 +200,7 @@ func (r *NetworkRepository) Load() (core.Data, error) {
 			return d, err
 		}
 		var n int
-		if err = tx.QueryRowContext(ctx, "SELECT (SELECT COUNT(*) FROM networks)+(SELECT COUNT(*) FROM retired_networks)+(SELECT COUNT(*) FROM devices)+(SELECT COUNT(*) FROM retired_devices)+(SELECT COUNT(*) FROM network_gateways)+(SELECT COUNT(*) FROM network_invites)+(SELECT COUNT(*) FROM dns_policies)+(SELECT COUNT(*) FROM dns_rules)+(SELECT COUNT(*) FROM access_policies)+(SELECT COUNT(*) FROM access_rules)+(SELECT COUNT(*) FROM automation_keys)+(SELECT COUNT(*) FROM execution_hosts)+(SELECT COUNT(*) FROM execution_workloads)+(SELECT COUNT(*) FROM audit_events WHERE source='network')").Scan(&n); err != nil {
+		if err = tx.QueryRowContext(ctx, "SELECT (SELECT COUNT(*) FROM networks)+(SELECT COUNT(*) FROM retired_networks)+(SELECT COUNT(*) FROM devices)+(SELECT COUNT(*) FROM retired_devices)+(SELECT COUNT(*) FROM network_gateways)+(SELECT COUNT(*) FROM network_invites)+(SELECT COUNT(*) FROM dns_policies)+(SELECT COUNT(*) FROM dns_rules)+(SELECT COUNT(*) FROM access_policies)+(SELECT COUNT(*) FROM access_rules)+(SELECT COUNT(*) FROM automation_keys)+(SELECT COUNT(*) FROM execution_hosts)+(SELECT COUNT(*) FROM execution_workloads)+(SELECT COUNT(*) FROM ai_workspace_watches)+(SELECT COUNT(*) FROM cluster_setup_jobs)+(SELECT COUNT(*) FROM ai_launch_plans)+(SELECT COUNT(*) FROM audit_events WHERE source='network')").Scan(&n); err != nil {
 			return d, err
 		}
 		if n == 0 {
@@ -376,6 +390,71 @@ func (r *NetworkRepository) Load() (core.Data, error) {
 	}); err != nil {
 		return d, err
 	}
+	if err = read("SELECT host_id,namespace FROM ai_workspace_watches ORDER BY host_id,namespace", func(rows *sql.Rows) error {
+		var id, ns string
+		if e := rows.Scan(&id, &ns); e != nil {
+			return e
+		}
+		h, ok := d.ExecutionHosts[id]
+		if !ok {
+			return errors.New("orphan AI workspace")
+		}
+		h.AIWorkspaces = append(h.AIWorkspaces, ns)
+		d.ExecutionHosts[id] = h
+		return nil
+	}); err != nil {
+		return d, err
+	}
+	if err = read("SELECT host_id,phase,status,updated_at FROM cluster_setup_jobs", func(rows *sql.Rows) error {
+		var id, at string
+		var p core.ClusterSetupRecord
+		if e := rows.Scan(&id, &p.Phase, &p.Status, &at); e != nil {
+			return e
+		}
+		h, ok := d.ExecutionHosts[id]
+		if !ok || !p.Valid() {
+			return errors.New("invalid cluster setup checkpoint")
+		}
+		var e error
+		p.At, e = parseDate(at)
+		if e != nil {
+			return e
+		}
+		h.ClusterSetup = p
+		d.ExecutionHosts[id] = h
+		return nil
+	}); err != nil {
+		return d, err
+	}
+	if err = read("SELECT host_id,namespace,plan_json FROM ai_launch_plans", func(rows *sql.Rows) error {
+		var id, ns, raw string
+		var p core.AIPlan
+		if e := rows.Scan(&id, &ns, &raw); e != nil {
+			return e
+		}
+		h, ok := d.ExecutionHosts[id]
+		if !ok || len(raw) > 4096 || json.Unmarshal([]byte(raw), &p) != nil || !p.Valid() || p.Namespace != ns {
+			return errors.New("invalid AI launch plan")
+		}
+		tracked := false
+		for _, n := range h.AIWorkspaces {
+			if n == ns {
+				tracked = true
+				break
+			}
+		}
+		if !tracked || h.Revoked {
+			return errors.New("orphan AI launch plan")
+		}
+		if h.AIPlans == nil {
+			h.AIPlans = map[string]core.AIPlan{}
+		}
+		h.AIPlans[ns] = p
+		d.ExecutionHosts[id] = h
+		return nil
+	}); err != nil {
+		return d, err
+	}
 	if err = read("SELECT host_id,name,deployment_id,desired_state,revision FROM execution_workloads", func(rows *sql.Rows) error {
 		var id string
 		var w core.Workload
@@ -410,4 +489,29 @@ func (r *NetworkRepository) Load() (core.Data, error) {
 		return d, err
 	}
 	return d, tx.Commit()
+}
+
+// EnsureAIWorkspaceSchema upgrades existing v4 installations after ownership is claimed.
+func (r *NetworkRepository) EnsureAIWorkspaceSchema(ctx context.Context) error {
+	return WithinTx(ctx, r.db, r.dialect, func(s *Store) error {
+		if err := s.checkOwner(ctx, r.owner); err != nil {
+			return err
+		}
+		if err := s.exec(ctx, `CREATE TABLE IF NOT EXISTS ai_workspace_watches (
+ host_id TEXT NOT NULL REFERENCES execution_hosts(id) ON DELETE CASCADE,
+ namespace TEXT NOT NULL, PRIMARY KEY(host_id,namespace)
+)`); err != nil {
+			return err
+		}
+		if err := s.exec(ctx, `CREATE TABLE IF NOT EXISTS cluster_setup_jobs (
+ host_id TEXT PRIMARY KEY REFERENCES execution_hosts(id) ON DELETE CASCADE,
+ phase TEXT NOT NULL, status TEXT NOT NULL, updated_at TEXT NOT NULL
+)`); err != nil {
+			return err
+		}
+		return s.exec(ctx, `CREATE TABLE IF NOT EXISTS ai_launch_plans (
+ host_id TEXT NOT NULL REFERENCES execution_hosts(id) ON DELETE CASCADE,
+ namespace TEXT NOT NULL, plan_json TEXT NOT NULL, PRIMARY KEY(host_id,namespace)
+)`)
+	})
 }

@@ -52,12 +52,7 @@ type dnsView struct {
 
 func (s *Server) dnsPage(w http.ResponseWriter, r *http.Request) {
 	l := s.layout(r, "DNS protection", "dns")
-	if l.User == "" {
-		http.Redirect(w, r, "/login", 303)
-		return
-	}
-	if !l.Admin {
-		fail(w, 403)
+	if _, ok := s.requireAdmin(w, r); !ok {
 		return
 	}
 	v := dnsView{ZDR: s.settings.ZeroDataRetention, Layout: l, SourceURL: dnsfilter.SourceURL, SourceName: dnsfilter.SourceName}

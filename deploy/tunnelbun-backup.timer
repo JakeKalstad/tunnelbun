@@ -1,5 +1,5 @@
 [Unit]
-Description=Tunnelbun scheduled offline backup
+Description=Tunnelbun scheduled encrypted backup
 
 [Timer]
 OnCalendar=*-*-* 03:00:00

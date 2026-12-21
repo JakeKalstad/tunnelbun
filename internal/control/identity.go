@@ -4,9 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"tunnelbun/internal/identity"
 	"net/http"
 	"strings"
+	"tunnelbun/internal/identity"
 )
 
 type identityPage struct {
@@ -27,8 +27,7 @@ func (s *Server) identityRender(w http.ResponseWriter, r *http.Request, msg, sec
 	renderHTML(w, "identity.html", v, status)
 }
 func (s *Server) identityDashboard(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.auth(r); !ok {
-		fail(w, 403)
+	if _, ok := s.requireAdmin(w, r); !ok {
 		return
 	}
 	renderHTML(w, "identity.html", s.identityView(r, r.URL.Query().Get("tab")), 200)

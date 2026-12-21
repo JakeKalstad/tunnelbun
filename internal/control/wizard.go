@@ -198,6 +198,9 @@ func (v *clusterView) prepareWizard(q url.Values) {
 	v.Step = "host"
 	if v.SelectedHost.ID != "" {
 		v.Step = "preflight"
+		if v.Local {
+			v.Step = "configure"
+		}
 		switch q.Get("step") {
 		case "preflight", "inventory", "configure":
 			v.Step = q.Get("step")
@@ -210,12 +213,18 @@ func (v *clusterView) prepareWizard(q url.Values) {
 		}
 		// Retain a proposed configuration while moving back from the generated script.
 		draft := url.Values{"host": {v.Host}, "step": {"configure"}, "name": {v.Name}, "servers": {v.Servers}, "agents": {v.Agents}, "port": {v.Port}, "pods": {v.Pods}, "services": {v.Services}, "docker": {v.Docker}, "oidc_client": {v.OIDCClient}, "oidc_alias": {v.OIDCAlias}}
+		if v.Network != "" {
+			draft.Set("network", v.Network)
+		}
 		v.ConfigureURL = "/clusters?" + draft.Encode()
 		draft.Set("generate", "1")
 		draft.Set("download", "1")
 		v.ScriptURL = "/clusters?" + draft.Encode()
 	}
 	v.Steps = []wizardStep{{ID: "host", Label: "Host"}, {ID: "preflight", Label: "Prerequisites"}, {ID: "inventory", Label: "Inventory"}, {ID: "configure", Label: "Configure"}, {ID: "apply", Label: "Apply"}}
+	if v.Local {
+		v.Steps = []wizardStep{{ID: "host", Label: "Host"}, {ID: "configure", Label: "Configure"}, {ID: "apply", Label: "Create"}}
+	}
 	for i := range v.Steps {
 		x := &v.Steps[i]
 		x.Number = i + 1
@@ -226,8 +235,16 @@ func (v *clusterView) prepareWizard(q url.Values) {
 		}
 		if i == 0 {
 			x.URL = "/clusters"
+			if v.Network != "" {
+				x.URL += "?network=" + url.QueryEscape(v.Network)
+			}
 		} else if v.SelectedHost.ID != "" && x.ID != "apply" {
 			x.URL = "/clusters?host=" + url.QueryEscape(v.Host) + "&step=" + x.ID
+			if x.ID == "configure" {
+				x.URL = v.ConfigureURL
+			} else if v.Network != "" {
+				x.URL += "&network=" + url.QueryEscape(v.Network)
+			}
 		}
 	}
 }

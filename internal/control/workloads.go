@@ -2,6 +2,7 @@ package control
 
 import (
 	"net/http"
+	"strings"
 	"time"
 	"tunnelbun/internal/core"
 )
@@ -13,8 +14,7 @@ type executionPage struct {
 }
 
 func (s *Server) executionPage(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.auth(r); !ok {
-		fail(w, 403)
+	if _, ok := s.requireAdmin(w, r); !ok {
 		return
 	}
 	s.renderExecution(w, r, "", "")
@@ -22,6 +22,10 @@ func (s *Server) executionPage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) renderExecution(w http.ResponseWriter, r *http.Request, id, token string) {
 	d := s.store.Snapshot()
 	for k, h := range d.ExecutionHosts {
+		if strings.HasPrefix(h.Name, "kube-") {
+			delete(d.ExecutionHosts, k)
+			continue
+		}
 		for name, v := range h.Workloads {
 			if time.Since(v.Observed) > time.Minute || h.Revoked {
 				v.State = "unknown"
@@ -43,7 +47,7 @@ func (s *Server) executionAction(w http.ResponseWriter, r *http.Request) {
 	var e error
 	switch r.PostForm.Get("action") {
 	case "register":
-		if !s.secure {
+		if !s.secure || strings.HasPrefix(strings.TrimSpace(r.PostForm.Get("name")), "kube-") {
 			fail(w, 400)
 			return
 		}
@@ -69,7 +73,7 @@ func (s *Server) executionAction(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/agents", 303)
 }
 func (s *Server) executionPoll(w http.ResponseWriter, r *http.Request) {
-	if !s.secure {
+	if !s.secure || s.store.ClusterConnectorAuthorized(r.PathValue("id"), bearer(r)) {
 		fail(w, 403)
 		return
 	}

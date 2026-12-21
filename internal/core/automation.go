@@ -1,7 +1,9 @@
 package core
 
-import "time"
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 type AutomationKey struct {
 	ID, Name, Owner, Network, Scope string
@@ -60,7 +62,7 @@ func (s *Store) AutomationKey(token string) (AutomationKey, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	k, ok := s.data.AutomationKeys[Hash(token)]
-	return k, ok && ((k.Service && k.Scope == "read" && k.Owner == "") || (!k.Service && k.IdentityVersion != 0)) && len(token) == 43 && time.Now().Before(k.Expires)
+	return k, ok && k.ValidScope() && len(token) == 43 && time.Now().Before(k.Expires)
 }
 func (s *Store) AutomationKeys(owner string, version uint64) []AutomationKey {
 	s.mu.Lock()
@@ -89,6 +91,9 @@ func (s *Store) RevokeAutomationKey(owner, id string) error {
 	})
 }
 func (s *Store) RevokeAutomationDevice(k AutomationKey, id string) error {
+	if !k.ValidScope() || k.Service || (k.Scope != "devices" && k.Scope != "network") {
+		return ErrDenied
+	}
 	return s.change(func(d *Data) error {
 		n, ok := d.Nodes[id]
 		if !ok || n.Owner != k.Owner || n.Network != k.Network || !n.Static || d.Gateways[n.Network].NodeID == id {
@@ -197,4 +202,43 @@ func (s *Store) RevokeServiceKey(actor, id string) error {
 		}
 		return ErrDenied
 	})
+}
+
+// ValidScope is shared by credential validation and the controller's tool gate.
+func (k AutomationKey) ValidScope() bool {
+	if k.Service {
+		return k.Scope == "read" && k.Owner == "" && k.IdentityVersion == 0
+	}
+	return k.Owner != "" && k.IdentityVersion != 0 && (k.Scope == "read" || k.Scope == "devices" || k.Scope == "network")
+}
+
+type AutomationAuditRepository interface {
+	CommitAutomationAudit(Audit) error
+}
+
+// AuditAutomation records authenticated tool attempts and outcomes without
+// storing arguments, bearer tokens, response bodies or untrusted tool names.
+func (s *Store) AuditAutomation(k AutomationKey, tool, outcome string) error {
+	if !k.ValidScope() || (outcome != "attempt" && outcome != "success" && outcome != "denied" && outcome != "error") {
+		return ErrInvalid
+	}
+	actor := "key " + k.ID
+	if k.Service {
+		actor = "service " + k.ID
+	} else {
+		actor = k.Owner + " / " + actor
+	}
+	action := "automation.tool." + outcome
+	target := k.Network + "/" + tool
+	if repo, ok := s.repository.(AutomationAuditRepository); ok {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		a := s.nextAudit(actor, action, target)
+		if err := repo.CommitAutomationAudit(a); err != nil {
+			return err
+		}
+		s.appendAudit(a)
+		return nil
+	}
+	return s.change(func(d *Data) error { d.audit(actor, action, target); return nil })
 }

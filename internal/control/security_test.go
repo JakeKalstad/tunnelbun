@@ -45,7 +45,7 @@ func TestAccountSecurityUsesWorkspace(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w
 	}
-	if w := call("GET", "/account/security", nil, nil); w.Code != 303 || w.Header().Get("Location") != "/login" {
+	if w := call("GET", "/account/security", nil, nil); w.Code != 303 || w.Header().Get("Location") != identity.BrowserLoginURL("/account/security", false) {
 		t.Fatal("anonymous security page", w.Code)
 	}
 	for _, name := range []string{"admin", "alice"} {

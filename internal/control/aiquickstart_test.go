@@ -141,3 +141,23 @@ fi`)
 		t.Fatalf("native contract failed: %v %s", err, out)
 	}
 }
+
+func TestLocalClusterAIPlans(t *testing.T) {
+	v := aiView{Target: "cluster-local", Name: "private-model", Model: "Qwen/Qwen3-0.6B", Revision: strings.Repeat("a", 40), Memory: "8192", ContextLength: "4096", Retention: "zdr", Context: "kind-dev", PVC: "models", Image: "vllm/vllm-openai@sha256:" + strings.Repeat("a", 64), PipkinImage: "ghcr.io/example/pipkin@sha256:" + strings.Repeat("b", 64)}
+	for _, mode := range []string{"zdr", "standard"} {
+		v.Retention = mode
+		if err := v.generate(core.Data{}); err != nil {
+			t.Fatal(err)
+		}
+		checkPlan(t, v.Script)
+		for _, want := range []string{"127.0.0.0/8", "create namespace", "storage: 20Gi", "port-forward --address 127.0.0.1"} {
+			if !strings.Contains(v.Script, want) {
+				t.Fatal("missing", want)
+			}
+		}
+	}
+	v.Target = "cluster"
+	if v.generate(core.Data{}) == nil {
+		t.Fatal("mesh plan accepted without network")
+	}
+}

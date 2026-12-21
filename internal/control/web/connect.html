@@ -17,11 +17,11 @@
     <nav class="platform-nav" aria-label="Device platform">{{range .Platforms}}<a class="platform-option"
             href="/connect?platform={{.ID}}{{if $.Selected}}&amp;network={{$.Selected}}{{end}}" {{if eq $.DeviceType
             .ID}}aria-current="page" {{end}}>{{.Label}}</a>{{end}}</nav>
-</section>{{if .Selected}}<p><a href="/connect">Choose a different network</a></p>{{end}}{{if ne .DeviceType "cast"}}
+</section>{{if ne .DeviceType "cast"}}
 <div class="cards">
     <article>
         <p class="eyebrow">Phone · tablet · TV · computer</p>
-        <h2>WireGuard configuration</h2>
+        <h2>Connect using the WireGuard app</h2>
         <div class="device-instructions">
             <div><strong>Install WireGuard</strong>
                 <p>{{if eq .DeviceType "android"}}<a class="button quiet"
@@ -37,6 +37,7 @@
                 <p>{{if eq .DeviceType "tv"}}Transfer the configuration privately to your TV using USB or trusted file
                     transfer; import and enable the tunnel.{{else}}Import the downloaded file or scan the QR from
                     another screen; then switch on the tunnel.{{end}}</p>
+                <details><summary>Connection troubleshooting</summary><p class="muted">On mobile data, the peer Endpoint must be reachable from the internet or another routed network. The profile needs the gateway DNS address to resolve remote names. Native .local multicast does not traverse WireGuard. <a href="/docs/local#mobile-dns">Troubleshoot mobile DNS</a>.</p></details>
             </div>
         </div>{{if .Readiness}}<section class="readiness-grid" aria-label="Network readiness">{{range .Readiness}}<aside
                 class="{{if .Ready}}notice{{end}}"><strong>{{.Network.Label}} · {{.Title}}</strong>
@@ -51,7 +52,7 @@
             method="post" action="/connect">{{template "csrf" .}}<input type="hidden" name="platform"
                 value="{{.DeviceType}}">
             <div class="form-grid"><label>Device name<input name="name" value="{{.Name}}"
-                        placeholder="{{if eq .DeviceType " android"}}my-android{{else if eq .DeviceType "ios"
+                        placeholder="{{if eq .DeviceType "android"}}my-android{{else if eq .DeviceType "ios"
                         }}my-iphone{{else}}my-computer{{end}}" required maxlength="63"
                         pattern="[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}" autocomplete="off"></label><label>Network<select
                         name="network">{{range .Networks}}<option value="{{.ID}}" {{if eq .ID

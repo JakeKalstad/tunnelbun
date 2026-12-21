@@ -3,9 +3,10 @@ package agent
 import (
 	"context"
 	"fmt"
-	"tunnelbun/internal/core"
 	"os/exec"
 	"strings"
+	"time"
+	"tunnelbun/internal/core"
 )
 
 // FirewallRules owns only a device-specific table. Other firewall policies still apply.
@@ -80,6 +81,14 @@ func FirewallRules(s State, c core.Config, lan string) (string, error) {
 			rule("input", fmt.Sprintf("ip6 daddr %s %s dport 53 drop", c.IP6, proto))
 		}
 	}
+	// Optional native mDNS responder accepts only the overlay interface and
+	// gateway IPv4 or the explicitly routed mDNS group. No extra peer routes.
+	if c.Gateway && c.Discovery && !c.AccessRestricted {
+		rule("input", fmt.Sprintf("iifname %s ip saddr %s ip daddr %s udp dport 5353 accept", mesh, c.Prefix, c.IP))
+		rule("input", fmt.Sprintf("iifname %s ip saddr %s ip daddr 224.0.0.251 udp dport 5353 accept", mesh, c.Prefix))
+	}
+	rule("input", fmt.Sprintf("ip daddr %s udp dport 5353 drop", c.IP))
+	rule("input", fmt.Sprintf("iifname %s ip daddr 224.0.0.251 udp dport 5353 drop", mesh))
 	if c.AccessRestricted {
 		for _, grant := range c.AccessRules {
 			add := func(family, src, dst, own string) {
@@ -107,6 +116,58 @@ func applyFirewall(ctx context.Context, s State, c core.Config, lan string) erro
 	out, e := cmd.CombinedOutput()
 	if e != nil {
 		return fmt.Errorf("nft: %w: %s", e, out)
+	}
+	return nil
+}
+
+// leaseRules installs an independent early drop gate for all mesh traffic.
+// An empty timed set is quarantine; only a successfully applied controller
+// policy may add an expiring entry. Kernel expiry does not require this process.
+func leaseRules(s State, ttl time.Duration) (string, error) {
+	if !ifaceRE.MatchString(s.Interface) || !idRE.MatchString(s.ID) || ttl < 0 || ttl > 24*time.Hour {
+		return "", fmt.Errorf("invalid tunnel lease")
+	}
+	table := "tunnelbun_lease_" + core.Hash(s.ID)[:16]
+	mesh := fmt.Sprintf("%q", s.Interface)
+	var b strings.Builder
+	fmt.Fprintf(&b, "add table inet %[1]s\ndelete table inet %[1]s\nadd table inet %[1]s\nadd set inet %[1]s live { type ifname; flags timeout; }\n", table)
+	if ttl > 0 {
+		fmt.Fprintf(&b, "add element inet %s live { %s timeout %dms }\n", table, mesh, ttl.Milliseconds())
+	}
+	for _, hook := range []string{"input", "output", "forward"} {
+		fmt.Fprintf(&b, "add chain inet %s %s { type filter hook %s priority -10; policy accept; }\n", table, hook, hook)
+		if hook != "output" {
+			fmt.Fprintf(&b, "add rule inet %s %s iifname %s iifname != @live drop\n", table, hook, mesh)
+		}
+		if hook != "input" {
+			fmt.Fprintf(&b, "add rule inet %s %s oifname %s oifname != @live drop\n", table, hook, mesh)
+		}
+	}
+	return b.String(), nil
+}
+
+func applyLease(ctx context.Context, s State, ttl time.Duration) error {
+	rules, err := leaseRules(s, ttl)
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, "nft", "-f", "-")
+	cmd.Stdin = strings.NewReader(rules)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("mesh lease: %w: %s", err, out)
+	}
+	return nil
+}
+
+func removeLease(ctx context.Context, s State) error {
+	if !idRE.MatchString(s.ID) {
+		return fmt.Errorf("invalid device ID")
+	}
+	table := "tunnelbun_lease_" + core.Hash(s.ID)[:16]
+	cmd := exec.CommandContext(ctx, "nft", "-f", "-")
+	cmd.Stdin = strings.NewReader(fmt.Sprintf("add table inet %[1]s\ndelete table inet %[1]s\n", table))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("remove mesh lease: %w: %s", err, out)
 	}
 	return nil
 }

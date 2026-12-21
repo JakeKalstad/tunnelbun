@@ -104,3 +104,29 @@ func (s *Store) verificationKeys(now time.Time) []*rsa.PublicKey {
 	}
 	return keys
 }
+
+// RevokeRestoredCredentials is an offline post-restore operation. Keep enrolled
+// authenticators and passwords, but never trust restored one-time recovery codes,
+// pending invitations or signing keys.
+func (s *Store) RevokeRestoredCredentials(actor string) error {
+	key, err := rsa.GenerateKey(rand.Reader, 3072)
+	if err != nil {
+		return err
+	}
+	return s.change(actor, "identity.restore-revoke", signingID(&key.PublicKey), func(d *data) error {
+		for name, u := range d.Users {
+			u.Version++
+			u.RecoveryHashes = nil
+			d.Users[name] = u
+		}
+		for id, invitation := range d.Invitations {
+			if invitation.Pending() {
+				invitation.Revoked = true
+				d.Invitations[id] = invitation
+			}
+		}
+		d.RetiredKeys = nil
+		d.Key = x509.MarshalPKCS1PrivateKey(key)
+		return nil
+	})
+}

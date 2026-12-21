@@ -8,16 +8,37 @@
     <a class="button quiet" href="/">Return to overview</a>
 </div>
 {{if not .Goal.ID}}
-    <div class="goal-grid">
-        {{range .Goals}}
-        <article class="goal-card">
-            <h2>{{.Title}}</h2>
-            <p>{{.Description}}</p>
-            <a class="button quiet" href="/start?goal={{.ID}}{{if $.Selected.ID}}&amp;network={{$.Selected.ID}}{{end}}">{{.Action}}</a>
-        </article>
-        {{end}}
-    </div>
+    {{template "everyday-tasks" .Layout}}
+    <details class="panel">
+        <summary>Advanced setup options</summary>
+        <div class="goal-grid">
+            {{range .Goals}}
+            <article class="goal-card">
+                <h2>{{.Title}}</h2>
+                <p>{{.Description}}</p>
+                <a class="button quiet" href="/start?goal={{.ID}}{{if $.Selected.ID}}&amp;network={{$.Selected.ID}}{{end}}">{{.Action}}</a>
+            </article>
+            {{end}}
+        </div>
+    </details>
+{{else if eq .Goal.ID "private-ai"}}
+    <section class="panel">
+        <h2>Deploy Private AI</h2>
+        <p>Choose a model and the computer that will run it. If your computer needs preparation, the next screen will guide you through setup.</p>
+        <a class="button" href="/quickstart-ai{{if .Selected.ID}}?network={{.Selected.ID}}{{end}}">Open Private AI</a>
+    </section>
 {{else if not .Selected.ID}}
+    {{if eq .Goal.ID "cluster"}}
+    <section class="panel">
+        <h2>Choose where Kubernetes runs</h2>
+        <div class="actions">
+            <a class="button" href="/clusters?host=local&amp;step=configure">Create a local cluster</a>
+            <a class="button quiet" href="/gpu-setup#new-gpu">Create a GPU cluster</a>
+            <a class="button quiet" href="/applications?new=1#connect-cluster">Connect an existing cluster</a>
+        </div>
+        <p>For a cluster on VPN-connected hosts, choose or create a network below.</p>
+    </section>
+    {{end}}
     <div class="setup-choice">
         {{if .Admin}}
         <article>

@@ -19,9 +19,11 @@ type clusterHost struct {
 	Inventory              core.Infrastructure
 }
 type clusterView struct {
+	Local                   bool
 	Step                    string
 	Steps                   []wizardStep
 	ConfigureURL, ScriptURL string
+	Network                 string
 	Layout
 	Hosts                                                                      []clusterHost
 	Selected                                                                   core.Infrastructure
@@ -35,7 +37,10 @@ type clusterView struct {
 
 var clusterName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}[a-z0-9]$|^[a-z]$`)
 
-func (s *Server) clusterRoutes(m *http.ServeMux) { m.HandleFunc("GET /clusters", s.clusters) }
+func (s *Server) clusterRoutes(m *http.ServeMux) {
+	m.HandleFunc("GET /clusters", s.clusters)
+	m.HandleFunc("GET /gpu-setup", s.gpuSetup)
+}
 func clusterCIDR(raw string) (netip.Prefix, error) {
 	p, e := netip.ParsePrefix(raw)
 	if e != nil || !p.Addr().Is4() || !p.Addr().IsPrivate() || p != p.Masked() || p.Bits() < 12 || p.Bits() > 24 {
@@ -95,6 +100,10 @@ func validateCluster(v clusterView, d core.Data) (int, int, int, error) {
 	return a, b, p, nil
 }
 func clusterScript(v clusterView, ip, id string, a, b, p int) string {
+	mode := "mesh"
+	if v.Local {
+		mode = "local"
+	}
 	return fmt.Sprintf(`#!/usr/bin/env bash
 # Execute in a child Bash even when the whole block is pasted into a terminal.
 bash -s <<'TUNNELBUN_K3D_SETUP'
@@ -103,7 +112,8 @@ stage='Prerequisite checks'
 trap 'rc=$?; if [ "$rc" -ne 0 ]; then printf "\nCluster setup failed during: %%s (exit %%s).\nReview the error above. If creation started, inspect the existing cluster before retrying; no automatic deletion is performed.\n" "$stage" "$rc" >&2; else printf "\nCluster setup complete. Review any warnings above.\n"; fi' EXIT
 trap 'printf "Setup error near script line %%s\n" "$LINENO" >&2' ERR
 # Run as a trusted Docker-enabled user on the selected enrolled Linux host.
-for cmd in docker k3d kubectl ip python3 sudo systemctl; do
+mode=%s
+for cmd in docker k3d kubectl ip python3; do
   command -v "$cmd" >/dev/null || { echo "Missing dependency: $cmd" >&2; exit 1; }
 done
 ip=%s
@@ -114,7 +124,10 @@ services=%s
 docker_subnet=%s
 port=%d
 # Refuse the wrong host or an inactive overlay address.
+if [ "$mode" = mesh ]; then
+for cmd in sudo systemctl; do command -v "$cmd" >/dev/null || { echo "Missing dependency: $cmd" >&2; exit 1; }; done
 ip -4 -o addr show scope global | awk -v expected="$ip" '{split($4,a,"/"); if(a[1]==expected) found=1} END {exit !found}'  || { echo "Expected live Tunnelbun address $ip on this host" >&2; exit 1; }
+fi
 docker info >/dev/null
 k3d_version=$(k3d version)
 printf '%%s\n' "$k3d_version" | grep -E '(^|[[:space:]])v?5\.' >/dev/null || { echo "k3d v5 required" >&2; exit 1; }
@@ -140,11 +153,13 @@ case "${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host
  *) echo "Use a local Linux Docker daemon, not a remote Docker context" >&2; exit 1;;
 esac
 stage='Host identity and privileges'
+if [ "$mode" = mesh ]; then
 sudo -v
 sudo /usr/local/bin/tunnelbunctl check-host -id "$node" -ip "$ip"
 /usr/local/bin/tunnelbunctl k3d-proxy -h >/dev/null 2>&1 || { echo "Upgrade the installed Tunnelbun agent first (Guided setup or make upgrade)" >&2; exit 1; }
 unit="tunnelbun-k3d-$name.service"
 if sudo test -e "/etc/systemd/system/$unit"; then echo "Existing proxy unit $unit; remove the existing cluster explicitly first" >&2; exit 1; fi
+fi
 stage='Network overlap checks'
 # Reject overlap with existing on-link/host routes and Docker networks.
 python3 - "$pods" "$services" "$docker_subnet" <<'PYTHON'
@@ -176,6 +191,7 @@ k3d cluster create "$name" \
   --k3s-arg "--service-cidr=$services@server:*" \
   --kubeconfig-update-default=false --kubeconfig-switch-context=false --wait --timeout 180s
 stage='Mesh API proxy installation'
+if [ "$mode" = mesh ]; then
 # Persist the mesh-only TLS passthrough proxy. No controller Docker access.
 sudo tee "/etc/systemd/system/$unit" >/dev/null <<UNIT
 [Unit]
@@ -198,6 +214,7 @@ WantedBy=multi-user.target
 UNIT
 sudo systemctl daemon-reload
 sudo systemctl enable --now "$unit"
+fi
 stage='Local kubeconfig and verification'
 # Keep the local cluster-admin kubeconfig private on this host.
 umask 077
@@ -205,23 +222,26 @@ mkdir -p "$HOME/.kube"
 config=$(mktemp "$HOME/.kube/tunnelbun-$name.XXXXXX")
 k3d kubeconfig get "$name" > "$config"
 kubectl --kubeconfig "$config" get nodes -o wide
-printf '\nLocal kubeconfig: %%s\nRemote API: https://%%s:%%s\n' "$config" "$ip" "$port"
+printf '\nLocal kubeconfig: %%s\n' "$config"
+if [ "$mode" = mesh ]; then
+printf 'Private mesh API: https://%%s:%%s\n' "$ip" "$port"
 sudo systemctl status "$unit" --no-pager || true
 printf 'Verify the remote API from another mesh peer; local kubeconfig remains on loopback.\n'
+else
+printf 'Local API: https://127.0.0.1:%%s (no mesh or LAN listener)\n' "$port"
+fi
+printf '\nNext: open Tunnelbun Applications and register a connector. In your Tunnelbun checkout run:\n'
+printf 'export KUBECONFIG=%%q\n' "$config"
+printf 'Then run the connection-specific command shown in Applications. Select context k3d-%%s.\n' "$name"
 # Compare the actual client/server minor versions after creation.
 kubectl --kubeconfig "$config" version -o json | python3 -c 'import json,sys; v=json.load(sys.stdin); minor=lambda x:int("".join(c for c in x["minor"] if c.isdigit())); print("kubectl version skew OK" if v["clientVersion"]["major"]==v["serverVersion"]["major"] and abs(minor(v["clientVersion"])-minor(v["serverVersion"]))<=1 else "WARNING: install a kubectl version within one minor of the server")' || echo 'Could not verify Kubernetes client/server versions'
-sudo /usr/local/bin/tunnelbunctl cluster-report || echo 'Inventory upload unavailable; run sudo tunnelbunctl cluster-report after upgrading the agent.'
+if [ "$mode" = mesh ]; then sudo /usr/local/bin/tunnelbunctl cluster-report || echo 'Inventory upload unavailable; run sudo tunnelbunctl cluster-report after upgrading the agent.'; fi
 TUNNELBUN_K3D_SETUP
-`, sh(ip), sh(id), sh(v.Name), sh(v.Pods), sh(v.Services), sh(v.Docker), p, oidcSetup(v), a, b)
+`, sh(mode), sh(ip), sh(id), sh(v.Name), sh(v.Pods), sh(v.Services), sh(v.Docker), p, oidcSetup(v), a, b)
 }
 func (s *Server) clusters(w http.ResponseWriter, r *http.Request) {
 	l := s.layout(r, "Kubernetes", "clusters")
-	if l.User == "" {
-		http.Redirect(w, r, "/login", 303)
-		return
-	}
-	if !l.Admin {
-		fail(w, 403)
+	if _, ok := s.requireAdmin(w, r); !ok {
 		return
 	}
 	d := s.store.Snapshot()
@@ -231,6 +251,7 @@ func (s *Server) clusters(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404)
 		return
 	}
+	v.Network = network
 	v.Issuer = s.idp.Issuer
 	for _, c := range s.idp.Store.Snapshot().Clients {
 		if c.Public {
@@ -245,7 +266,27 @@ func (s *Server) clusters(w http.ResponseWriter, r *http.Request) {
 	}
 	sort.Slice(v.Hosts, func(i, j int) bool { return v.Hosts[i].Label < v.Hosts[j].Label })
 	q := r.URL.Query()
-	if q.Get("host") != "" {
+	if q.Get("host") == "local" {
+		v.Local = true
+		v.Host = "local"
+		v.Agents = "0"
+		v.SelectedHost = clusterHost{ID: "local", Label: "This Linux machine", IP: "127.0.0.1"}
+		suggestCluster(&v, d, nil)
+		for k, p := range map[string]*string{"name": &v.Name, "servers": &v.Servers, "agents": &v.Agents, "port": &v.Port, "pods": &v.Pods, "services": &v.Services, "docker": &v.Docker} {
+			if q.Has(k) && q.Get("suggest") != "1" {
+				*p = q.Get(k)
+			}
+		}
+		if q.Get("generate") == "1" || q.Get("download") == "1" {
+			a, b, p, e := validateCluster(v, d)
+			if e != nil {
+				v.Error = e.Error()
+			} else {
+				v.Address = fmt.Sprintf("https://127.0.0.1:%d", p)
+				v.Script = clusterScript(v, "127.0.0.1", "local", a, b, p)
+			}
+		}
+	} else if q.Get("host") != "" {
 		v.Host = q.Get("host")
 		if network != "" && d.Nodes[v.Host].Network != network {
 			fail(w, 404)

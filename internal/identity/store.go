@@ -539,3 +539,14 @@ func cloneData(src data) data {
 	}
 	return d
 }
+
+// AccessRevision identifies the last durable identity mutation. Conservative:
+// MFA and audit-only changes also invalidate the access reconciliation cache.
+func (s *Store) AccessRevision() uint64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if len(s.d.Audit) == 0 {
+		return 0
+	}
+	return s.d.Audit[len(s.d.Audit)-1].Sequence
+}

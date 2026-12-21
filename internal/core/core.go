@@ -81,7 +81,9 @@ type Audit struct {
 type JoinRequest struct{ Name, PublicKey, Endpoint string }
 type JoinResponse struct{ ID, Token string }
 type Peer struct{ ID, Name, PublicKey, Endpoint, IP, IP6 string }
+type ApplicationDNSRecord struct{ Name, IP string }
 type Config struct {
+	ApplicationDNS                              []ApplicationDNSRecord `json:",omitempty"`
 	ZeroDataRetention                           bool
 	AccessRestricted                            bool
 	AccessRules                                 []AccessGrant
@@ -99,17 +101,20 @@ type Config struct {
 	Peers                                       []Peer
 }
 type Store struct {
-	mu               sync.Mutex
-	path             string
-	repository       StateRepository[Data]
-	data             Data
-	discovery        map[string]DiscoveryReport
-	health           map[string]Health
-	dnsReports       map[string]DNSReport
-	infrastructure   map[string]Infrastructure
-	hostObservations map[string]hostObservation
-	nodeSeen         map[string]time.Time
-	peerIndex        map[string][]string
+	mu                                    sync.Mutex
+	path                                  string
+	repository                            StateRepository[Data]
+	data                                  Data
+	discovery                             map[string]DiscoveryReport
+	health                                map[string]Health
+	dnsReports                            map[string]DNSReport
+	infrastructure                        map[string]Infrastructure
+	hostObservations                      map[string]hostObservation
+	nodeSeen                              map[string]time.Time
+	peerIndex                             map[string][]string
+	reconciled                            bool
+	reconciledIdentity, reconciledNetwork uint64
+	lastHealthSweep                       time.Time
 }
 
 func Open(path string) (*Store, error) {
@@ -232,6 +237,12 @@ func clone(d Data) Data {
 			w[name] = v
 		}
 		h.Workloads = w
+		h.AIWorkspaces = append([]string(nil), h.AIWorkspaces...)
+		plans := make(map[string]AIPlan, len(h.AIPlans))
+		for name, p := range h.AIPlans {
+			plans[name] = p
+		}
+		h.AIPlans = plans
 		n.ExecutionHosts[k] = h
 	}
 	n.AccessPolicies = make(map[string]AccessPolicy, len(d.AccessPolicies))
@@ -540,7 +551,7 @@ func (s *Store) configLocked(n Node) (Config, error) {
 			}
 		}
 	}
-	if s.peerIndex == nil {
+	if !out.ViaGateway && s.peerIndex == nil {
 		s.peerIndex = make(map[string][]string)
 		for id, peer := range s.data.Nodes {
 			if !peer.Revoked {
@@ -680,6 +691,48 @@ func ValidSubnet(s string) bool {
 func (s *Store) ReconcileAccess(allowed func(owner, network string) bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reconciled = false
+	return s.reconcileAccessLocked(allowed)
+}
+
+// ReconcileAccessVersioned avoids scanning unchanged registries on each
+// device poll. Read the identity revision while holding the network lock,
+// preserving the network→identity locking order of atomic permission changes.
+func (s *Store) ReconcileAccessVersioned(identityRevision func() uint64, allowed func(owner, network string) bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	revision := identityRevision()
+	networkRevision := func() uint64 {
+		if len(s.data.Audit) == 0 {
+			return 0
+		}
+		return s.data.Audit[len(s.data.Audit)-1].Sequence
+	}
+	if s.reconciled && s.reconciledIdentity == revision && s.reconciledNetwork == networkRevision() {
+		return nil
+	}
+	s.reconciled = false
+	// Many devices share one owner/network pair. Memoize just for this scan.
+	type pair struct{ owner, network string }
+	memo := map[pair]bool{}
+	err := s.reconcileAccessLocked(func(owner, network string) bool {
+		key := pair{owner, network}
+		if value, ok := memo[key]; ok {
+			return value
+		}
+		value := allowed(owner, network)
+		memo[key] = value
+		return value
+	})
+	if err == nil {
+		s.reconciled = true
+		s.reconciledIdentity = revision
+		s.reconciledNetwork = networkRevision()
+	}
+	return err
+}
+
+func (s *Store) reconcileAccessLocked(allowed func(owner, network string) bool) error {
 	if !accessNeedsReconciliation(&s.data, allowed) {
 		return nil
 	}

@@ -3,8 +3,8 @@ package control
 import (
 	"encoding/json"
 	"io"
-	"tunnelbun/internal/core"
 	"net/http"
+	"tunnelbun/internal/core"
 )
 
 func (s *Server) discoveryAPI(w http.ResponseWriter, r *http.Request) {
@@ -52,12 +52,12 @@ type discoveryView struct {
 func (s *Server) discoveryPage(w http.ResponseWriter, r *http.Request) {
 	_, u, ok := s.idp.Auth(r)
 	if !ok {
-		http.Redirect(w, r, "/login", 303)
+		s.signIn(w, r)
 		return
 	}
 	id := r.PathValue("id")
 	if !allowed(u, id) {
-		fail(w, 403)
+		s.forbidden(w, r)
 		return
 	}
 	d := s.store.Snapshot()

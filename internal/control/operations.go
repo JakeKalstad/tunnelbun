@@ -2,9 +2,9 @@ package control
 
 import (
 	"fmt"
+	"net/http"
 	"tunnelbun/internal/buildinfo"
 	"tunnelbun/internal/core"
-	"net/http"
 )
 
 func (s *Server) operationRoutes(m *http.ServeMux) {
@@ -20,15 +20,15 @@ func (s *Server) operationSpec(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, automationSpec(k, s.idp.Issuer))
+	writeJSON(w, automationSpec(k, s.idp.Issuer, s.canInspectInventory(k)))
 }
-func automationSpec(k core.AutomationKey, issuer string) map[string]any {
+func automationSpec(k core.AutomationKey, issuer string, inventory bool) map[string]any {
 	responses := map[string]any{}
 	for code, desc := range map[string]string{"200": "Successful response", "400": "Invalid request", "401": "Invalid or expired credential", "403": "Permission denied", "429": "Rate or concurrency limit", "default": "Operation failed"} {
 		responses[code] = map[string]string{"description": desc}
 	}
 	paths := map[string]any{}
-	for _, tool := range automationTools(k) {
+	for _, tool := range automationTools(k, inventory) {
 		paths["/api/v1/automation/"+tool.Name] = map[string]any{"post": map[string]any{"operationId": tool.Name, "description": tool.Description, "requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": tool.InputSchema}}}, "responses": responses}}
 	}
 	for path, op := range map[string]string{"tools": "discover_tools", "metrics": "network_metrics", "openapi.json": "openapi_document"} {
@@ -48,9 +48,10 @@ func (s *Server) operationMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snap := s.store.Snapshot()
+	inventory := s.canInspectInventory(k)
 	enrolled, managed, fresh, clusters, ready, known := 0, 0, 0, 0, 0, 0
 	for _, n := range snap.Nodes {
-		if n.Network != k.Network || n.Revoked {
+		if n.Network != k.Network || n.Revoked || (!inventory && n.Owner != k.Owner) {
 			continue
 		}
 		enrolled++

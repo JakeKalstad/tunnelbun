@@ -103,7 +103,7 @@ agent_files() {
     put 0755 deploy/execution-host.py /usr/local/lib/tunnelbun/execution-host.py
   fi
   put_unit tunnelbunctl.service
-  for unit in tunnelbun-dns.service tunnelbun-dns-refresh.service tunnelbun-dns-refresh.timer; do
+  for unit in tunnelbun-dns.service tunnelbun-dns-refresh.service tunnelbun-dns-refresh.timer tunnelbun-mdns-overlay.service; do
     put_unit "$unit"
   done
 }
@@ -231,6 +231,7 @@ LOCAL_MODE=true
 LAN_HOST=$host
 LAN_PORT=$port
 MDNS_ADVERTISE=true
+# Optional Web Push: set TUNNELBUN_PUSH_CONTACT to your operator email.
 STATE_FILE=$state_dir/state.sqlite3
 DATABASE_DRIVER=$driver
 LOCAL_TLS_DIR=$state_dir/tls

@@ -19,6 +19,7 @@
                     <th>Type</th>
                     <th>Address</th>
                     <th>Port</th>
+                    <th>mDNS host</th>
                 </tr>
             </thead>
             <tbody>{{range .Report.Services}}<tr>
@@ -27,11 +28,12 @@
                     <td>{{.Type}}</td>
                     <td><code>{{.Address}}</code></td>
                     <td>{{.Port}}</td>
+                    <td><code>{{.Host}}</code></td>
                 </tr>{{end}}</tbody>
         </table>
     </div>{{else}}<p>No matching services responded. Verify that the device and gateway share a LAN and multicast is
         permitted.</p>{{end}}
-</article>{{end}}<aside>Addresses are reported by untrusted LAN advertisements; discovery does not authenticate
+</article>{{end}}<aside>With gateway DNS enabled, recent non-conflicting mDNS hosts are also mirrored into unicast DNS; use NAME.home.arpa if NAME.local is handled only by native multicast on your phone. Supported service types are also available as ordinary DNS-SD PTR/SRV/TXT records under home.arpa. Addresses are reported by untrusted LAN advertisements; discovery does not authenticate
     appliances. Only addresses in the advertised LAN are shown. Connect to the network before using them. The inventory
     is remotely accessible, but does not automatically populate the native Google Cast menu.</aside>{{if
 .Gateway.Discovery}}<details>
@@ -41,6 +43,14 @@
     <pre>sudo tunnelbunctl discover
 sudo tunnelbunctl mdns-proxy -lan-interface enp3s0 -trust-lan</pre>
     <p>Experimental: native Cast compatibility is not guaranteed. Stop the command to stop re-advertisement.</p>
+</details>
+<details>
+    <summary>Discover services across the VPN</summary>
+    <p>With gateway DNS enabled, use a DNS-SD client supporting an explicit browse domain of <code>home.arpa</code>. Query <code>_services._dns-sd._udp.home.arpa</code> for service types, then query a type and resolve its advertised instance.</p>
+    <p>For experimental native mDNS QU or legacy queries, run the following on the enrolled gateway. It does not expose discovery on the public endpoint:</p>
+    <pre>sudo systemctl enable --now tunnelbun-mdns-overlay.service</pre>
+    <p>For a foreground diagnostic, stop the service and use <code>sudo tunnelbunctl mdns-overlay -trust-overlay</code>.</p>
+    <p>Compatible clients can send mDNS to the gateway overlay IPv4 on UDP 5353, or explicitly route 224.0.0.251/32 through the gateway for multicast QU queries. The responder sends unicast replies only to the requesting enrolled peer. Stock Android excludes mobile and VPN interfaces from system mDNS, so this cannot populate third-party casting menus. <a href="/docs/local#mobile-dns">Mobile DNS guide</a>.</p>
 </details>{{end}}<p><a href="/connect?network={{.Network.ID}}">Connect to this network</a> · <a
         href="/docs/chromecast">Chromecast guide</a>{{if .Admin}} · <a href="/networks/{{.Network.ID}}/setup">Gateway
         setup</a>{{end}}</p>{{template "foot" .}}

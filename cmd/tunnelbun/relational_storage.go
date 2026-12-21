@@ -15,6 +15,7 @@ import (
 
 	"tunnelbun/internal/core"
 	"tunnelbun/internal/identity"
+	"tunnelbun/internal/mobilepush"
 	"tunnelbun/internal/persistence"
 	"tunnelbun/internal/relational"
 )
@@ -25,6 +26,9 @@ type controllerStorage struct {
 	audit         func(int64, int) ([]persistence.AuditRecord, error)
 	close         func()
 	commitDomains func(core.Data, core.Data, identity.State, identity.State) error
+	inbox         core.InboxRepository
+	push          core.PushRepository
+	pushSender    *mobilepush.Sender
 }
 
 type databaseConfig struct{ driver string }
@@ -202,7 +206,13 @@ func openRelationalStorage(cfg databaseConfig, state, caDir, username, bootstrap
 	var lease *sql.Conn
 	var stop chan struct{}
 	var stopped chan struct{}
+	var stopInbox context.CancelFunc
+	var inboxDone chan struct{}
 	closeAll := func() {
+		if stopInbox != nil {
+			stopInbox()
+			<-inboxDone
+		}
 		if stop != nil {
 			close(stop)
 			<-stopped
@@ -259,6 +269,9 @@ func openRelationalStorage(cfg databaseConfig, state, caDir, username, bootstrap
 	if err != nil {
 		return nil, fmt.Errorf("installation identity or ownership check failed: %w", err)
 	}
+	if err = nr.EnsureAIWorkspaceSchema(ctx); err != nil {
+		return nil, fmt.Errorf("initialize AI workspace tracking: %w", err)
+	}
 	if err = relational.CheckInvariants(ctx, db); err != nil {
 		return nil, err
 	}
@@ -282,6 +295,49 @@ func openRelationalStorage(cfg databaseConfig, state, caDir, username, bootstrap
 	if err != nil {
 		return nil, err
 	}
+	inbox, err := relational.OpenInbox(ctx, db, dialect, owner, credentials)
+	if err != nil {
+		return nil, fmt.Errorf("initialize device inbox: %w", err)
+	}
+	var push core.PushRepository
+	var pushSender *mobilepush.Sender
+	var prunePush func(context.Context) error
+	if contact := os.Getenv("TUNNELBUN_PUSH_CONTACT"); contact != "" && os.Getenv("TUNNELBUN_RETENTION") != "zdr" {
+		repo, private, public, e := relational.OpenPush(ctx, db, dialect, owner, credentials)
+		if e != nil {
+			return nil, fmt.Errorf("initialize optional mobile push: %w", e)
+		}
+		pushSender, e = mobilepush.New(private, public, contact)
+		if e != nil {
+			return nil, e
+		}
+		push = repo
+		prunePush = repo.Prune
+	}
+	inboxCtx, cancelInbox := context.WithCancel(context.Background())
+	stopInbox = cancelInbox
+	inboxDone = make(chan struct{})
+	go func() {
+		defer close(inboxDone)
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			c, cancel := context.WithTimeout(inboxCtx, 10*time.Second)
+			err := inbox.Prune(c)
+			if err == nil && prunePush != nil {
+				err = prunePush(c)
+			}
+			cancel()
+			if err != nil && inboxCtx.Err() == nil {
+				log.Print("device inbox cleanup unsuccessful")
+			}
+			select {
+			case <-inboxCtx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
 	if lease != nil {
 		stop, stopped = make(chan struct{}), make(chan struct{})
 		go func() {
@@ -311,7 +367,7 @@ func openRelationalStorage(cfg databaseConfig, state, caDir, username, bootstrap
 			log.Fatal("cross-domain commit outcome unconfirmed; stopping controller to prevent stale state")
 		}
 		return err
-	}}, nil
+	}, inbox, push, pushSender}, nil
 }
 func hasSQLDriver(name string) bool {
 	for _, v := range sql.Drivers() {

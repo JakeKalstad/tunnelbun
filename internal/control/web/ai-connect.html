@@ -1,0 +1,143 @@
+{{template "head" .Layout}}
+<div class="private-ai">
+    <p class="breadcrumb"><a href="{{.AIResumeURL}}">Private AI</a> / Connect a cluster</p>
+    <div class="heading">
+        <div>
+            <h1>Connect Kubernetes for Private AI</h1>
+            <p class="muted">Connect a GPU cluster once, then deploy Pipkin and vLLM from Private AI.</p>
+        </div>
+        <a class="button quiet" href="{{.AIResumeURL}}">Return to Private AI</a>
+    </div>
+    {{if .HostID}}
+    {{template "connector-setup" .}}
+    {{else}}
+        {{if .Selected.ID}}
+        <section class="panel">
+            <h2>{{.Selected.Name}}</h2>
+            {{if .AIEligible}}
+                <p><span class="status-pill good">Connected</span> {{.Selected.Diagnostic.Context}} · {{.Selected.Namespace}}</p>
+                <p>Continue to Private AI to check GPU readiness and choose a model.</p>
+                <a class="button" href="{{.AIResumeURL}}">Continue to Private AI</a>
+            {{else}}
+                <p><span class="status-pill warn">{{if .Selected.Revoked}}Revoked{{else}}Not ready for Private AI{{end}}</span></p>
+                {{template "connector-progress" .}}
+                {{if not .Selected.Revoked}}
+                <p>{{if .Selected.Diagnostic.Message}}{{.Selected.Diagnostic.Message}}{{else}}Waiting for a healthy connector with a verified loopback or Tunnelbun mesh HTTPS API.{{end}}</p>
+                <p>Resume this connection before registering another. Private AI requires a verified private API.</p>
+                <div class="actions">
+                    <a class="button" href="{{.LocalSetupURL}}" target="_blank" rel="noopener noreferrer">Resume local setup</a>
+                    <a class="button quiet" href="{{.AIConnectionURL .Selected.ID}}">Refresh connection</a>
+                    <a class="button quiet" href="/applications?connector={{.Selected.ID}}">Connection diagnostics</a>
+                </div>
+                <small>If the assistant is closed, run the connection-specific command on the management computer and open its printed link.</small>
+                <pre>{{.LocalLaunchCommand false}}</pre>
+                <p class="muted">A saved or paired connector resumes without a token. For a new registration, request secure pairing from the local assistant. Older registrations may require their original token.</p>
+                {{if .Selected.PairPending}}
+                <details>
+                    <summary>Terminal-only management host</summary>
+                    <form method="post" action="/applications">
+                        {{template "csrf" .}}
+                        <input type="hidden" name="connector" value="{{.Selected.ID}}">
+                        {{if .GPUConnect}}<input type="hidden" name="setup" value="gpu">{{end}}
+                        <button name="action" value="legacy-token" class="quiet">Issue terminal-only token</button>
+                    </form>
+                </details>
+                {{end}}
+                {{end}}
+            {{end}}
+        </section>
+        {{end}}
+        {{if and .Connectors (or (not .Selected.ID) (gt (len .Connectors) 1))}}
+        <section class="panel">
+            <h2>Choose an existing connection</h2>
+            <form method="get" action="/applications" class="ai-search">
+                <input type="hidden" name="intent" value="private-ai">
+                <input type="hidden" name="draft" value="{{.AIDraft}}">
+                {{if .GPUConnect}}<input type="hidden" name="setup" value="gpu">{{end}}
+                <label>Cluster connection
+                    <select name="connector" required>
+                        <option value="">Choose a connection</option>
+                        {{range .Connectors}}{{if not .Revoked}}
+                        <option value="{{.ID}}" {{if eq .ID $.Selected.ID}}selected{{end}}>{{.Name}} · {{if and .Fresh .Healthy}}Connected{{else}}Needs attention{{end}}</option>
+                        {{end}}{{end}}
+                    </select>
+                </label>
+                <button class="quiet">Use connection</button>
+            </form>
+        </section>
+        {{end}}
+        <details class="panel" id="connect-cluster" {{if or .NewConnection (not .Connectors) (and .GPUConnect (not .Selected.ID))}}open{{end}}>
+            <summary>{{if .GPUConnect}}New GPU workspace{{else}}Register a new connection{{end}}</summary>
+            <p>{{if .GPUConnect}}Register once, then the local assistant prepares and connects the dedicated GPU cluster.{{else}}Already have a working Kubernetes cluster? Register it below. If not, <a href="{{.AIGPUURL}}">prepare a GPU development cluster</a> first.{{end}}</p>
+            <form method="post" action="/applications" class="ai-search">
+                {{template "csrf" .}}
+                <input type="hidden" name="intent" value="private-ai">
+                <input type="hidden" name="draft" value="{{.AIDraft}}">
+                {{if .GPUConnect}}<input type="hidden" name="setup" value="gpu">{{end}}
+                <label>Connection name<input name="name" required maxlength="55" value="{{.RegisterName}}" placeholder="ai-cluster"></label>
+                <button name="action" value="register">{{if .GPUConnect}}Prepare GPU connection{{else}}Connect cluster{{end}}</button>
+            </form>
+        </details>
+    {{end}}
+</div>
+{{template "foot" .}}
+
+{{define "connector-setup"}}
+<section class="panel">
+    <h2>Finish setting up your connection</h2>
+    <p>Your connection has been registered. Complete the setup on the computer that manages Kubernetes{{if .GPUConnect}} and has the NVIDIA GPU{{end}}.</p>
+    <h3>1. Start the local setup assistant</h3>
+    <p>Run this exact command from your Tunnelbun checkout as your normal user. It selects this registration automatically. No token needs to be copied. Request secure pairing from the local assistant, then approve its displayed code in Tunnelbun.</p>
+    <pre>{{.LocalLaunchCommand false}}</pre>
+    {{if .GPUConnect}}
+    <details><summary>GPU host not prepared? Run one-time privileged host preparation</summary>
+        <pre>{{.LocalLaunchCommand true}}</pre>
+    </details>
+    {{else if .AIConnect}}
+    <details><summary>Use a dedicated local GPU workspace instead</summary>
+        <p>Use this same registration to create or recover the GPU workspace, without registering another connector.</p>
+        <pre>{{.LocalGPULaunchCommand true}}</pre>
+        <p>Already prepared your GPU host?</p>
+        <pre>{{.LocalGPULaunchCommand false}}</pre>
+    </details>
+    {{end}}
+
+    <h3>2. Open the printed link and approve</h3>
+    <p>Open the one-time browser authorisation link printed by the terminal. Your connector ID and controller address are already supplied. Pair the connection using the displayed code. {{if .GPUConnect}}Create or recover the GPU workspace if needed, then approve and connect.{{else}}Choose the existing Kubernetes context and approve the connection.{{end}} Verify the controller CA on the management computer before connecting.</p>
+    <details>
+        <summary>Already started the assistant without this command?</summary>
+        <p>Authorise the browser with the terminal's link, then open this registration-specific link. Request secure pairing there. No connector ID or controller address needs to be entered.</p>
+        <p><a class="button quiet" href="{{.LocalSetupURL}}" target="_blank" rel="noopener noreferrer">Open this registration in the local assistant</a></p>
+    </details>
+    <p>The assistant starts a scoped persistent user service after validating the connection. It keeps management running after you close the assistant. Unattended boot requires locally enabled user-service lingering.</p>
+    <div class="actions">
+        <a class="button" href="{{if .AIConnect}}{{.AIConnectionURL .HostID}}{{else}}/applications?connector={{.HostID}}{{end}}" target="_blank" rel="noopener noreferrer">Check connection and continue</a>
+    </div>
+    <details>
+        <summary>Advanced: terminal-only setup and connection details</summary>
+        <p>Use the same command on a remote management host if the assistant is not running on this browser's computer. The connector never uploads the administrator kubeconfig or Kubernetes credentials.</p>
+        <form method="post" action="/applications">
+            {{template "csrf" .}}
+            <input type="hidden" name="connector" value="{{.HostID}}">
+            {{if .GPUConnect}}<input type="hidden" name="setup" value="gpu">{{end}}
+            <button name="action" value="legacy-token" class="quiet">Issue terminal-only registration token</button>
+        </form>
+        <p>Only for a host without browser access. Issuing a token replaces any earlier unused terminal token, never an active connection.</p>
+        <label>Connection ID<input readonly value="{{.HostID}}"></label>
+        <label>Controller URL<input readonly value="{{.Issuer}}"></label>
+        <pre>{{.ConnectorCommand}}</pre>
+        <pre>python3 deploy/cluster-apps.py --connector-id {{.HostID}} doctor
+python3 deploy/cluster-apps.py --connector-id {{.HostID}} start-service</pre>
+    </details>
+</section>
+{{end}}
+
+{{define "connector-progress"}}
+{{if .Selected.Setup.Message}}
+    <aside role="status">
+        <strong>Local setup progress</strong>
+        <p>{{.Selected.Setup.Message}}</p>
+        <small>Last update: {{.Selected.Setup.Seen.Format "15:04 UTC"}}. This is not a live Kubernetes health check.</small>
+    </aside>
+{{end}}
+{{end}}

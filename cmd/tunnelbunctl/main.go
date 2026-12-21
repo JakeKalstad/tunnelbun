@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
@@ -22,7 +23,7 @@ import (
 	"tunnelbun/pkg/tunnelbunclient"
 )
 
-const usage = "tunnelbunctl agent-vpn|join|up|down|version|doctor|wait-tunnel|check-gateway|lan-interface|dns-config|dns-list-update|dns-report|dns-local|discover|mdns-proxy|k3d-proxy|cluster-report|check-host [flags]"
+const usage = "tunnelbunctl agent-vpn|join|up|down|version|doctor|wait-tunnel|check-gateway|lan-interface|dns-config|dns-list-update|dns-report|dns-local|inbox|discover|mdns-proxy|mdns-overlay|k3d-proxy|cluster-report|check-host [flags]"
 
 func main() {
 	log.SetFlags(log.LstdFlags)
@@ -80,6 +81,29 @@ func main() {
 				log.Fatalf("tunnel not ready: %s (last controller error: %v)", s.Interface, e)
 			case <-time.After(time.Second):
 			}
+		}
+	case "inbox":
+		ack := f.String("ack", "", "remove a received message by its ID")
+		f.Parse(os.Args[2:])
+		s, e := agent.Load(*state)
+		if e != nil {
+			log.Fatal(e)
+		}
+		if *ack != "" {
+			if e = agent.AcknowledgeInbox(ctx, s, *ack); e != nil {
+				log.Fatal(e)
+			}
+			fmt.Println("Message acknowledged")
+			return
+		}
+		msgs, e := agent.DeviceInbox(ctx, s)
+		if e != nil {
+			log.Fatal(e)
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		if e = enc.Encode(msgs); e != nil {
+			log.Fatal(e)
 		}
 	case "doctor":
 		f.Parse(os.Args[2:])
@@ -225,6 +249,19 @@ func main() {
 		if e = agent.RunK3DProxy(ctx, s, *id, *ip, *port, log.Printf); e != nil {
 			log.Fatal(e)
 		}
+	case "mdns-overlay":
+		trust := f.Bool("trust-overlay", false, "permit enrolled peers to query LAN mDNS service metadata")
+		f.Parse(os.Args[2:])
+		if !*trust {
+			log.Fatal("specify -trust-overlay on a trusted discovery-enabled gateway")
+		}
+		s, e := agent.Load(*state)
+		if e != nil {
+			log.Fatal(e)
+		}
+		if e = agent.RunOverlayMDNS(ctx, s, log.Printf); e != nil {
+			log.Fatal(e)
+		}
 	case "mdns-proxy":
 		lan := f.String("lan-interface", "", "trusted local LAN interface for mDNS advertisements")
 		trust := f.Bool("trust-lan", false, "explicitly permit LAN-visible remote service metadata")
@@ -362,6 +399,28 @@ func main() {
 			internalHost = u.Hostname()
 			c.DNSAllow = append(c.DNSAllow, internalHost)
 		}
+		// A .local multicast query cannot cross a phone's WireGuard tunnel.
+		// Mirror recent, subnet-validated mDNS host records into unicast DNS.
+		var hosts []dnsfilter.DiscoveryHost
+		var services []dnsfilter.DNSService
+		if c.Discovery {
+			report, err := agent.FetchDiscovery(ctx, s)
+			if err == nil {
+				g := core.Gateway{Subnet: c.GatewaySubnet, Subnet6: c.GatewaySubnet6, Discovery: true}
+				u, _ := url.Parse(s.Server)
+				hosts = dnsfilter.DiscoveryHosts(report, g, u.Hostname(), time.Now())
+				services = dnsfilter.DiscoveryDNSService(report, g, u.Hostname(), time.Now())
+				for _, h := range hosts {
+					c.DNSAllow = append(c.DNSAllow, h.Name, h.Alias)
+				}
+			} else {
+				log.Print("LAN DNS inventory unavailable; removing discovered hostname records")
+			}
+		}
+		c.DNSAllow = append(c.DNSAllow, "home.arpa")
+		for _, app := range c.ApplicationDNS {
+			c.DNSAllow = append(c.DNSAllow, app.Name)
+		}
 		if e = dnsfilter.RenderWithSource(os.Stdout, binding, s.Interface, *upstream, *list, *allow, *source, c.DNSBlock, c.DNSAllow, *logging && !c.ZeroDataRetention); e != nil {
 			log.Fatal(e)
 		}
@@ -370,10 +429,20 @@ func main() {
 				log.Fatal(e)
 			}
 		}
+		if e = dnsfilter.RenderDiscoveryHosts(os.Stdout, hosts); e != nil {
+			log.Fatal(e)
+		}
+		if e = dnsfilter.RenderApplicationDNS(os.Stdout, c.ApplicationDNS, c.Prefix); e != nil {
+			log.Fatal(e)
+		}
+		if e = dnsfilter.RenderDNSService(os.Stdout, services); e != nil {
+			log.Fatal(e)
+		}
+
 	case "up":
 		firewall := f.Bool("gateway-firewall", false, "manage dedicated nftables forwarding policy")
 		lan := f.String("lan-interface", "", "LAN interface for advertised subnet")
-		grace := f.Duration("outage-grace", 5*time.Minute, "maximum controller outage before tunnel removal")
+		grace := f.Duration("outage-grace", 30*time.Second, "maximum controller outage before kernel mesh lease expires")
 		f.Parse(os.Args[2:])
 		lock, err := core.LockState(*state)
 		if err != nil {

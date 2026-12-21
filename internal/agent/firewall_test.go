@@ -3,6 +3,7 @@ package agent
 import (
 	"strings"
 	"testing"
+	"time"
 	"tunnelbun/internal/core"
 )
 
@@ -36,5 +37,36 @@ func TestGatewayFirewall(t *testing.T) {
 	c.GatewaySubnet = "192.168.50.0/24"
 	if _, e = FirewallRules(s, c, "enp3s0"); e == nil {
 		t.Fatal("unexpected gateway subnet")
+	}
+}
+
+func TestMeshLeaseQuarantineAndExpiry(t *testing.T) {
+	s := State{ID: "abcdefghijklmnopqrstuv", Interface: "bun0"}
+	closed, err := leaseRules(s, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(closed, "add element") {
+		t.Fatal("quarantine allows traffic")
+	}
+	for _, expected := range []string{
+		"type ifname; flags timeout;", "hook input priority -10",
+		"hook output priority -10", "hook forward priority -10",
+		`iifname "bun0" iifname != @live drop`, `oifname "bun0" oifname != @live drop`,
+	} {
+		if !strings.Contains(closed, expected) {
+			t.Fatalf("missing %q", expected)
+		}
+	}
+	live, err := leaseRules(s, 30*time.Second)
+	if err != nil || !strings.Contains(live, `live { "bun0" timeout 30000ms }`) {
+		t.Fatal(live, err)
+	}
+	if _, err = leaseRules(s, -time.Second); err == nil {
+		t.Fatal("negative lease accepted")
+	}
+	s.Interface = "bad;iface"
+	if _, err = leaseRules(s, time.Second); err == nil {
+		t.Fatal("unsafe interface accepted")
 	}
 }

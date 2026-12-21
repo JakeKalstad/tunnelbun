@@ -1,7 +1,70 @@
-{{define "head"}}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{.Title}} · Tunnelbun</title><link rel="stylesheet" href="/style.css"><link rel="icon" type="image/svg+xml" href="/brand/favicon.svg"></head><body><a class="skip" href="#main">Skip to content</a><header class="top"><a class="brand" href="/"><img src="/brand/bun-icon.svg" alt="" width="40" height="40"><span>tunnelbun</span></a><div class="account">{{if .User}}<span>{{.User}}</span><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="quiet">Sign out</button></form>{{else}}<a class="button quiet" href="/login">Sign in</a>{{end}}</div></header><div class="shell"><nav class="sidebar" aria-label="Main navigation">{{template "nav-links" .}}</nav><details class="mobile-menu"><summary>Navigation <span class="muted">{{.Title}}</span></summary><nav aria-label="Mobile navigation">{{template "nav-links" .}}</nav></details><main id="main" tabindex="-1">{{if .Notice}}<aside class="notice" role="status">{{.Notice}}</aside>{{end}}{{if .Error}}<aside class="error" role="alert"><strong>Action not completed</strong><p>{{.Error}}</p></aside>{{end}}{{end}}
+{{define "head"}}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{.Title}} · Tunnelbun</title>{{if eq .Section "rtc"}}<link rel="manifest" href="/rtc.webmanifest"><link rel="apple-touch-icon" href="/brand/bun-192.png">{{end}}<link rel="stylesheet" href="/style.css"><link rel="icon" type="image/svg+xml" href="/brand/favicon.svg"></head><body><a class="skip" href="#main">Skip to content</a><header class="top"><a class="brand" href="/"><img src="/brand/bun-icon.svg" alt="" width="40" height="40"><span>tunnelbun</span></a><div class="account">{{if .User}}<span>{{.User}}</span><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="quiet">Sign out</button></form>{{else}}<a class="button quiet" href="/login">Sign in</a>{{end}}</div></header><div class="shell"><nav class="sidebar" aria-label="Main navigation">{{template "nav-links" .}}</nav><details class="mobile-menu"><summary>Navigation <span class="muted">{{.Title}}</span></summary><nav aria-label="Mobile navigation">{{template "nav-links" .}}</nav></details><main id="main" tabindex="-1">{{if .Notice}}<aside class="notice" role="status">{{.Notice}}</aside>{{end}}{{if .Error}}<aside class="error" role="alert"><strong>Action not completed</strong><p>{{.Error}}</p></aside>{{end}}{{end}}
 {{define "foot"}}</main></div><footer>Tunnelbun · Self-hosted identity and networking <a href="/docs">Help &amp; documentation</a></footer></body></html>{{end}}
 {{define "csrf"}}<input type="hidden" name="csrf" value="{{.CSRF}}">{{end}}
 {{define "pager"}}{{if or .Prev .Next}}<nav class="pager" aria-label="Pagination">{{if .Prev}}<a class="button quiet" href="{{.Prev}}">Previous</a>{{end}}<span>Page {{.Number}} of {{.Total}}</span>{{if .Next}}<a class="button quiet" href="{{.Next}}">Next</a>{{end}}</nav>{{end}}{{end}}
-{{define "nav-links"}}<span class="nav-label">Workspace</span>{{if .Admin}}<a href="/" {{if eq .Section "overview"}}aria-current="page"{{end}}>Overview</a><a href="/start" {{if eq .Section "start"}}aria-current="page"{{end}}>Guided setup</a><a href="/networks" {{if or (eq .Section "networks") (eq .Section "network")}}aria-current="page"{{end}}>Networks</a><a href="/devices" {{if eq .Section "devices"}}aria-current="page"{{end}}>Devices</a><a href="/quickstart-ai" {{if eq .Section "ai-quickstart"}}aria-current="page"{{end}}>AI quick start</a><a href="/privacy" {{if eq .Section "privacy"}}aria-current="page"{{end}}>Data retention</a><a href="/agents" {{if eq .Section "agents"}}aria-current="page"{{end}}>Agents</a><a href="/identity" {{if eq .Section "identity"}}aria-current="page"{{end}}>People &amp; access</a><a href="/capabilities" {{if eq .Section "capabilities"}}aria-current="page"{{end}}>Gateway capabilities</a><a href="/access-policy" {{if eq .Section "access-policy"}}aria-current="page"{{end}}>Network access</a><a href="/dns" {{if eq .Section "dns"}}aria-current="page"{{end}}>Browsing protection</a><a href="/clusters" {{if eq .Section "clusters"}}aria-current="page"{{end}}>Kubernetes</a><a href="/relay" {{if eq .Section "relay"}}aria-current="page"{{end}}>RTC relay</a><a href="/audit" {{if eq .Section "audit"}}aria-current="page"{{end}}>Activity log</a>{{end}}<span class="nav-label">Connections</span>{{if and .User (not .Admin)}}<a href="/start" {{if eq .Section "start"}}aria-current="page"{{end}}>Guided setup</a>{{end}}{{if .User}}<a href="/onboarding" {{if eq .Section "onboarding"}}aria-current="page"{{end}}>Invite &amp; onboard</a>{{end}}<a href="/connect" {{if eq .Section "connect"}}aria-current="page"{{end}}>Connect a device</a><a href="/activate" {{if eq .Section "activate"}}aria-current="page"{{end}}>Activate a code</a>{{if .User}}<a href="/automation" {{if eq .Section "automation"}}aria-current="page"{{end}}>AI assistants &amp; automation</a><a href="/rtc" {{if eq .Section "rtc"}}aria-current="page"{{end}}>Messages &amp; calls</a><a href="/my-devices" {{if eq .Section "my-devices"}}aria-current="page"{{end}}>My devices</a>{{end}}{{if .User}}<span class="nav-label">Account</span><a href="/account/security" {{if eq .Section "security"}}aria-current="page"{{end}}>Security</a>{{end}}<span class="nav-label">Support</span><a href="/docs" {{if eq .Section "docs"}}aria-current="page"{{end}}>Documentation</a>{{end}}
+{{define "nav-links"}}
+{{if .Admin}}
+<a href="/" {{if eq .Section "overview"}}aria-current="page"{{end}}>Home</a>
+{{end}}
+{{if .User}}
+<a href="/start" {{if eq .Section "start"}}aria-current="page"{{end}}>Guided setup</a>
+<a href="/rtc" {{if eq .Section "rtc"}}aria-current="page"{{end}}>Messages &amp; calls</a>
+<a href="/remote-access" {{if eq .Section "remote-access"}}aria-current="page"{{end}}>Remote access</a>
+<a href="/my-devices" {{if eq .Section "my-devices"}}aria-current="page"{{end}}>My devices</a>
+<a href="/connect" {{if eq .Section "connect"}}aria-current="page"{{end}}>Connect a device</a>
+<a href="/automation" {{if eq .Section "automation"}}aria-current="page"{{end}}>AI assistants &amp; automation</a>
+{{end}}
+{{if .Admin}}
+<details class="nav-group"{{if or (or (eq .Section "networks") (eq .Section "network")) (eq .Section "devices") (eq .Section "capabilities") (eq .Section "dns") (eq .Section "access-policy")}} open{{end}}>
+    <summary>Networks</summary>
+    <a href="/networks" {{if or (eq .Section "networks") (eq .Section "network")}}aria-current="page"{{end}}>Networks</a>
+    <a href="/devices" {{if eq .Section "devices"}}aria-current="page"{{end}}>All devices</a>
+    <a href="/capabilities" {{if eq .Section "capabilities"}}aria-current="page"{{end}}>Gateway capabilities</a>
+    <a href="/dns" {{if eq .Section "dns"}}aria-current="page"{{end}}>Browsing protection</a>
+    <a href="/access-policy" {{if eq .Section "access-policy"}}aria-current="page"{{end}}>Network access</a>
+</details>
+<details class="nav-group"{{if or (eq .Section "clusters") (eq .Section "applications") (eq .Section "ai-quickstart") (eq .Section "agents")}} open{{end}}>
+    <summary>Compute &amp; applications</summary>
+    <a href="/clusters" {{if eq .Section "clusters"}}aria-current="page"{{end}}>Kubernetes</a>
+    <a href="/applications" {{if eq .Section "applications"}}aria-current="page"{{end}}>Applications</a>
+    <a href="/quickstart-ai" {{if eq .Section "ai-quickstart"}}aria-current="page"{{end}}>Private AI</a>
+    <a href="/agents" {{if eq .Section "agents"}}aria-current="page"{{end}}>Agents</a>
+</details>
+<details class="nav-group"{{if or (eq .Section "identity") (eq .Section "privacy") (eq .Section "relay") (eq .Section "audit") (eq .Section "operations")}} open{{end}}>
+    <summary>Administration</summary>
+    <a href="/identity" {{if eq .Section "identity"}}aria-current="page"{{end}}>People &amp; access</a>
+    <a href="/privacy" {{if eq .Section "privacy"}}aria-current="page"{{end}}>Data retention</a>
+    <a href="/relay" {{if eq .Section "relay"}}aria-current="page"{{end}}>RTC relay</a>
+    <a href="/operations" {{if eq .Section "operations"}}aria-current="page"{{end}}>Operations</a>
+    <a href="/audit" {{if eq .Section "audit"}}aria-current="page"{{end}}>Activity log</a>
+</details>
+{{end}}
+{{if .User}}
+<a href="/onboarding" {{if eq .Section "onboarding"}}aria-current="page"{{end}}>Share access</a>
+<a href="/account/security" {{if eq .Section "security"}}aria-current="page"{{end}}>Security</a>
+{{else}}
+<a href="/connect" {{if eq .Section "connect"}}aria-current="page"{{end}}>Connect a device</a>
+{{end}}
+<a href="/activate" {{if eq .Section "activate"}}aria-current="page"{{end}}>Activate a code</a>
+<a href="/docs" {{if eq .Section "docs"}}aria-current="page"{{end}}>Documentation</a>
+{{end}}
 
 {{define "wizard-nav"}}<nav class="wizard-nav" aria-label="Setup steps">{{range $i, $step := .}}{{if .URL}}<a class="wizard-step" href="{{.URL}}" {{if .Current}}aria-current="step"{{end}}><span class="step-index">{{if eq .State "Complete"}}✓{{else}}{{.Number}}{{end}}</span><span><strong>{{.Label}}</strong><small>{{.State}}</small></span></a>{{else}}<span class="wizard-step inactive"><span class="step-index">{{.Number}}</span><span><strong>{{.Label}}</strong><small>{{.State}}</small></span></span>{{end}}{{end}}</nav>{{end}}
+
+{{define "everyday-tasks"}}
+<section aria-label="Common tasks" class="goal-grid">
+    {{if .Admin}}
+    <article class="goal-card"><h2>Access my home</h2><p>Reach your home computers and devices while away.</p><a class="button" href="/start?goal=home">Set up home access</a></article>
+    {{end}}
+    <article class="goal-card"><h2>Connect a device</h2><p>Add a phone, tablet or computer to your private network.</p><a class="button" href="/connect">Connect a device</a></article>
+    {{if .Admin}}
+    <article class="goal-card"><h2>Run private AI</h2><p>Choose a model and run it on your own hardware.</p><a class="button" href="/start?goal=private-ai">Set up private AI</a></article>
+    {{end}}
+    <article class="goal-card"><h2>Chat and call</h2><p>Send messages or start a private voice or video call.</p><a class="button" href="/rtc">Open messages</a></article>
+    {{if .Admin}}
+    <article class="goal-card"><h2>Install an application</h2><p>Host applications and services for your own use.</p><a class="button" href="/applications">Browse applications</a></article>
+    <article class="goal-card"><h2>Block ads and trackers</h2><p>Set up browsing protection for connected devices.</p><a class="button" href="/start?goal=dns">Set up protection</a></article>
+    {{end}}
+    <article class="goal-card"><h2>Share access</h2><p>Connect another device{{if .Admin}} or invite someone you trust{{end}}.</p><a class="button" href="/onboarding">{{if .Admin}}Invite or share{{else}}Share setup link{{end}}</a></article>
+</section>
+{{end}}

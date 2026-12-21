@@ -62,9 +62,16 @@ func TestOnboardingLifecycle(t *testing.T) {
 		}
 		return m[1]
 	}
-	login := func(b browser, name, request string) *httptest.ResponseRecorder {
-		w := call(b, "GET", "/login?request="+url.QueryEscape(request), nil)
-		return call(b, "POST", "/login", url.Values{"csrf": {csrf(w)}, "username": {name}, "password": {"a-long-test-password"}, "request": {request}})
+	login := func(b browser, name, location string) *httptest.ResponseRecorder {
+		if location == "" {
+			location = "/login"
+		}
+		u, e := url.Parse(location)
+		if e != nil || u.Path != "/login" {
+			t.Fatal("unexpected login location", location)
+		}
+		w := call(b, "GET", location, nil)
+		return call(b, "POST", "/login", url.Values{"csrf": {csrf(w)}, "username": {name}, "password": {"a-long-test-password"}, "request": {u.Query().Get("request")}, "return_to": {u.Query().Get("return_to")}, "retry": {u.Query().Get("retry")}})
 	}
 	admin := browser{}
 	if w := login(admin, "admin", ""); w.Code != 303 {
@@ -158,8 +165,7 @@ func TestOnboardingLifecycle(t *testing.T) {
 	if w.Code != 303 {
 		t.Fatal(w.Code)
 	}
-	u, _ := url.Parse(w.Header().Get("Location"))
-	w = login(unauth, "alice", u.Query().Get("request"))
+	w = login(unauth, "alice", w.Header().Get("Location"))
 	if w.Header().Get("Location") != "/connect?network=office" {
 		t.Fatal(w.Header())
 	}
@@ -214,8 +220,7 @@ func TestOnboardingLifecycle(t *testing.T) {
 	}
 	other := browser{}
 	w = call(other, "GET", "/activate?code="+challenge.UserCode, nil)
-	u, _ = url.Parse(w.Header().Get("Location"))
-	w = login(other, "alice", u.Query().Get("request"))
+	w = login(other, "alice", w.Header().Get("Location"))
 	if w.Header().Get("Location") != "/activate?code="+challenge.UserCode {
 		t.Fatal(w.Header())
 	}

@@ -3,9 +3,6 @@ package control
 import (
 	"encoding/json"
 	"errors"
-	"tunnelbun/internal/buildinfo"
-	"tunnelbun/internal/core"
-	"tunnelbun/internal/dnsfilter"
 	"mime"
 	"net/http"
 	"net/url"
@@ -13,6 +10,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"tunnelbun/internal/buildinfo"
+	"tunnelbun/internal/core"
+	"tunnelbun/internal/dnsfilter"
 )
 
 type automationWindow struct {
@@ -64,7 +64,7 @@ func (s *Server) automationRoutes(m *http.ServeMux) {
 		defer s.endAutomation()
 		k, ok := s.automationAuth(w, r)
 		if ok {
-			writeJSON(w, map[string]any{"tools": automationTools(k)})
+			writeJSON(w, map[string]any{"tools": automationTools(k, s.canInspectInventory(k))})
 		}
 	})
 	m.HandleFunc("POST /mcp", s.mcp)
@@ -77,19 +77,22 @@ func (s *Server) automationPage(w http.ResponseWriter, r *http.Request) {
 	}
 	sess, u, ok := s.idp.Auth(r)
 	if !ok {
-		http.Redirect(w, r, "/login?request=tunnelbun-automation", 303)
+		s.signIn(w, r)
 		return
 	}
 	v := automationView{Layout: s.layout(r, "AI agents & automation", "automation"), Issuer: s.idp.Issuer}
 	if r.Method == "POST" {
-		if !s.secure || r.TLS == nil || r.ParseForm() != nil || r.PostForm.Get("csrf") != sess.CSRF {
-			fail(w, 403)
+		if !s.secure || r.TLS == nil {
+			s.browserProblem(w, r, "HTTPS required", "Access keys can only be changed over the verified HTTPS controller address.", "/automation")
+			return
+		}
+		if !s.validBrowserForm(w, r, sess) {
 			return
 		}
 		var e error
 		if r.PostForm.Get("action") == "service-create" || r.PostForm.Get("action") == "service-revoke" {
 			if !u.Admin() {
-				fail(w, 403)
+				s.forbidden(w, r)
 				return
 			}
 			if r.PostForm.Get("action") == "service-revoke" {
@@ -100,14 +103,16 @@ func (s *Server) automationPage(w http.ResponseWriter, r *http.Request) {
 			}
 		} else if r.PostForm.Get("action") == "revoke" {
 			e = s.store.RevokeAutomationKey(u.Username, r.PostForm.Get("id"))
-		} else {
+		} else if r.PostForm.Get("action") == "" || r.PostForm.Get("action") == "create" {
 			net := r.PostForm.Get("network")
 			if !allowed(u, net) || (r.PostForm.Get("scope") == "network" && !u.Admin()) {
-				fail(w, 403)
+				s.forbidden(w, r)
 				return
 			}
 			days, _ := strconv.Atoi(r.PostForm.Get("days"))
 			v.Secret, e = s.store.CreateAutomationKey(u.Username, r.PostForm.Get("name"), net, r.PostForm.Get("scope"), days, u.Version)
+		} else {
+			e = core.ErrInvalid
 		}
 		if e != nil {
 			v.Error = "Could not update the access key. Check its name, network and expiry. Active key names must be unique for the selected network."
@@ -168,8 +173,19 @@ func autoTool(name, desc string, required ...string) automationTool {
 	}
 	return automationTool{name, desc, schema}
 }
-func automationTools(k core.AutomationKey) []automationTool {
-	out := []automationTool{autoTool("network_status", "Inspect assigned network and gateway readiness."), autoTool("list_devices", "List devices on assigned network; no credentials."), autoTool("cluster_inventory", "Read reported Kubernetes inventory."), autoTool("dns_policy", "Read DNS filtering policy."), autoTool("access_policy", "Inspect network service permissions; changes require a signed-in administrator.")}
+func (s *Server) canInspectInventory(k core.AutomationKey) bool {
+	u, _ := s.idp.Store.User(k.Owner)
+	return k.Service || u.Admin()
+}
+
+func automationTools(k core.AutomationKey, inventory bool) []automationTool {
+	if !k.ValidScope() {
+		return nil
+	}
+	out := []automationTool{autoTool("network_status", "Inspect assigned network and gateway readiness."), autoTool("list_devices", "List owned devices on assigned network; administrators and administrator-issued service keys can inspect the network inventory."), autoTool("cluster_inventory", "Read reported Kubernetes inventory."), autoTool("dns_policy", "Read DNS filtering policy.")}
+	if inventory {
+		out = append(out, autoTool("access_policy", "Inspect network service permissions; changes require a signed-in administrator."))
+	}
 	if k.Scope == "devices" || k.Scope == "network" {
 		out = append(out, autoTool("enroll_device", "Enroll static device using locally generated WireGuard public key; exact retries reuse active owned enrollment. Returns configuration without private key.", "name", "public_key"), autoTool("revoke_device", "Revoke your own static device; confirm exact ID.", "id", "confirm"))
 	}
@@ -179,7 +195,48 @@ func automationTools(k core.AutomationKey) []automationTool {
 	return out
 }
 func (s *Server) runAutomation(k core.AutomationKey, name string, args map[string]string) (any, error) {
+	known := "unknown"
+	switch name {
+	case "network_status", "list_devices", "cluster_inventory", "dns_policy", "access_policy", "enroll_device", "revoke_device", "set_dns_policy":
+		known = name
+	}
+	allowed := false
+	for _, tool := range automationTools(k, s.canInspectInventory(k)) {
+		if tool.Name == name {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		if err := s.store.AuditAutomation(k, known, "denied"); err != nil {
+			return nil, err
+		}
+		if known == "unknown" {
+			return nil, core.ErrInvalid
+		}
+		return nil, core.ErrDenied
+	}
+	if err := s.store.AuditAutomation(k, known, "attempt"); err != nil {
+		return nil, err
+	}
+	result, err := s.executeAutomation(k, name, args)
+	outcome := "success"
+	if errors.Is(err, core.ErrDenied) {
+		outcome = "denied"
+	} else if err != nil {
+		outcome = "error"
+	}
+	if auditErr := s.store.AuditAutomation(k, known, outcome); auditErr != nil {
+		// A mutation may already have committed with its own atomic audit.
+		// Never claim success if the additional outcome could not be recorded.
+		return nil, auditErr
+	}
+	return result, err
+}
+
+func (s *Server) executeAutomation(k core.AutomationKey, name string, args map[string]string) (any, error) {
 	snap := s.store.Snapshot()
+	inventory := s.canInspectInventory(k)
 	if name != "enroll_device" && name != "revoke_device" && name != "set_dns_policy" && len(args) != 0 {
 		return nil, core.ErrInvalid
 	}
@@ -194,7 +251,7 @@ func (s *Server) runAutomation(k core.AutomationKey, name string, args map[strin
 	case "list_devices":
 		out := []map[string]any{}
 		for _, n := range snap.Nodes {
-			if n.Network == k.Network && !n.Revoked {
+			if n.Network == k.Network && !n.Revoked && (inventory || n.Owner == k.Owner) {
 				out = append(out, map[string]any{"id": n.ID, "name": n.Name, "ip": n.IP, "static": n.Static, "ip6": n.IP6, "owned": n.Owner == k.Owner, "last_seen": n.LastSeen})
 			}
 		}
@@ -202,13 +259,16 @@ func (s *Server) runAutomation(k core.AutomationKey, name string, args map[strin
 	case "cluster_inventory":
 		out := []map[string]any{}
 		for _, n := range snap.Nodes {
-			if n.Network == k.Network && !n.Revoked && !n.Static {
+			if n.Network == k.Network && !n.Revoked && !n.Static && (inventory || n.Owner == k.Owner) {
 				h := s.store.Infrastructure(n.ID)
 				out = append(out, map[string]any{"host": n.Name, "fresh": !h.Observed.IsZero(), "clusters": h.Clusters})
 			}
 		}
 		return out, nil
 	case "access_policy":
+		if !inventory {
+			return nil, core.ErrDenied
+		}
 		return snap.AccessPolicies[k.Network], nil
 	case "dns_policy":
 		return snap.DNSPolicies[k.Network], nil
@@ -383,7 +443,7 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 	case "ping":
 		respond(map[string]any{})
 	case "tools/list":
-		respond(map[string]any{"tools": automationTools(k)})
+		respond(map[string]any{"tools": automationTools(k, s.canInspectInventory(k))})
 	case "tools/call":
 		var p struct {
 			Name      string          `json:"name"`
@@ -396,7 +456,12 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 		out, e := s.runAutomation(k, p.Name, p.Arguments)
 		var text string
 		if e != nil {
-			text = e.Error()
+			text = "Operation failed"
+			if errors.Is(e, core.ErrDenied) {
+				text = "Permission denied"
+			} else if errors.Is(e, core.ErrInvalid) {
+				text = "Invalid arguments or tool"
+			}
 		} else {
 			b, _ := json.Marshal(out)
 			text = string(b)
@@ -424,7 +489,9 @@ func (s *Server) endAutomation() { s.accessMu.RUnlock(); <-s.automationSlots }
 func supportedMCP(v string) bool { return v == "2025-11-25" || v == "2025-06-18" || v == "2025-03-26" }
 
 // Authenticated per-key fixed-window limit; expired windows are discarded.
-func (s *Server) allowAutomationRequest(id string) bool {
+func (s *Server) allowAutomationRequest(id string) bool { return s.allowRateRequest(id, 120) }
+
+func (s *Server) allowRateRequest(id string, limit int) bool {
 	s.rateMu.Lock()
 	defer s.rateMu.Unlock()
 	now := time.Now()
@@ -443,7 +510,7 @@ func (s *Server) allowAutomationRequest(id string) bool {
 		}
 		v.until = now.Add(time.Minute)
 	}
-	if v.count >= 120 {
+	if v.count >= limit {
 		return false
 	}
 	v.count++

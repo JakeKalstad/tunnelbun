@@ -1,0 +1,62 @@
+{{template "head" .Layout}}
+{{if .Selected}}
+<p class="breadcrumb"><a href="/operations">Operations</a> / {{.Selected.Title}}</p>
+<h1>{{.Selected.Title}}</h1>
+<p>{{.Selected.Summary}}</p>
+<aside class="notice"><strong>Before you begin</strong><p>{{.Selected.Caution}}</p></aside>
+<article>
+    <h2>Procedure</h2>
+    <ol>{{range .Selected.Steps}}
+        <li>
+            <h3>{{.Title}}</h3>
+            <p>{{.Text}}</p>
+            {{if .Command}}<pre>{{.Command}}</pre>{{end}}
+        </li>{{end}}
+    </ol>
+    <h2>Acceptance check</h2>
+    <p>{{.Selected.Verify}}</p>
+    <h2>If it fails</h2>
+    <p>{{.Selected.Escalate}}</p>
+</article>
+<p><a href="/operations">All runbooks</a> · <a href="/docs/operations">Operational documentation</a></p>
+{{else}}
+<div class="heading">
+    <div>
+        <h1>Operations</h1>
+        <p class="muted">Review reported network state and follow repeatable recovery procedures.</p>
+    </div>
+    <a class="button quiet" href="/audit">Activity log</a>
+</div>
+<div class="cards">
+    <article>
+        <h2>{{.ActiveDevices}} enrolled devices</h2>
+        <p>Non-revoked registrations, not a count of currently connected devices.</p>
+        <a href="/devices">All devices</a>
+    </article>
+    <article>
+        <h2>Backup and recovery</h2>
+        <p>{{.BackupStatus}}</p>
+        <a href="/operations?runbook=backup-restore">Backup and restore drill</a>
+    </article>
+</div>
+<article>
+    <h2>Network readiness</h2>
+    {{range .Networks}}
+    <div class="heading">
+        <div><strong>{{.Network.Label}}</strong>
+            <p class="muted">{{.Status}} · {{if .Restricted}}Restricted{{else}}Standard{{end}}</p>
+        </div>
+        <a href="/networks/{{.Network.ID}}/setup">Verify gateway</a>
+    </div>{{else}}<p>No networks configured.</p>{{end}}
+    <p>Reports are observations, not live service probes. Direct meshes may not require a gateway.</p>
+</article>
+<h2>Runbooks</h2>
+<div class="cards doc-links">{{range .Runbooks}}
+    <article>
+        <h3><a href="/operations?runbook={{.ID}}">{{.Title}}</a></h3>
+        <p>{{.Summary}}</p>
+    </article>{{end}}
+</div>
+<p>Commands are for a trusted local or independently authenticated terminal. This workspace never runs commands on a remote host.</p>
+{{end}}
+{{template "foot"}}

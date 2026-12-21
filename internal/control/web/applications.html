@@ -1,0 +1,314 @@
+{{template "head" .Layout}}
+<div class="heading">
+    <div>
+        <h1>Applications</h1>
+        <p class="muted">Choose a ready cluster, select an application, and deploy it with recommended settings. Private mesh access is optional.</p>
+    </div>
+    <div class="actions"><a class="button" href="/quickstart-ai">Private AI</a><a class="button quiet" href="/clusters">Kubernetes</a><a class="button quiet" href="/gpu-setup">GPU setup</a><a class="button quiet" href="/applications">Refresh</a></div>
+</div>
+{{if .ZDR}}<aside>Controller ZDR is enabled. Generic applications cannot be asserted to satisfy ZDR, so remote application changes are disabled. Use <a href="/quickstart-ai">Private AI</a> for strict AI sessions. Existing cluster workloads are not stopped.</aside>{{end}}
+{{if .HostID}}
+{{template "connector-setup" .}}
+{{else}}
+<section class="panel">
+    <div class="heading">
+        <div><h2>Cluster connections</h2><p class="muted">Choose a connected namespace to manage its applications.</p></div>
+        <a class="button quiet" href="/applications?new=1#connect-cluster">Connect a cluster</a>
+    </div>
+    {{if .Connectors}}
+    <form method="get" action="/applications" class="toolbar">
+        <label>Cluster connection
+            <select name="connector" required>
+                <option value="">Choose a connection</option>
+                {{range .Connectors}}{{if not .Revoked}}
+                <option value="{{.ID}}" {{if eq .ID $.Selected.ID}}selected{{end}}>{{.Name}}{{if .Namespace}} · {{.Namespace}}{{end}} · {{if and .Fresh .Healthy}}Connected{{else}}Needs attention{{end}}</option>
+                {{end}}{{end}}
+            </select>
+        </label>
+        <button class="quiet">Manage connection</button>
+    </form>
+    {{end}}
+    <details {{if not .Selected.ID}}open{{end}}>
+        <summary>All connections and status</summary>
+    <div class="cards">
+        {{range .Connectors}}
+        <article>
+            <h3>{{.Name}}</h3>
+            <p>{{if .Namespace}}{{.Cluster}} · <code>{{.Namespace}}</code>{{else}}Waiting for connector setup{{end}}</p>
+            <p>{{if .Revoked}}<span class="status-pill danger">Revoked</span>{{else if not .Fresh}}<span class="status-pill warn">Offline / not reported</span>{{else if .Healthy}}<span class="status-pill good">Connected</span>{{else}}<span class="status-pill warn">{{if eq .Diagnostic.Code "setup"}}Setup incomplete{{else if eq .Diagnostic.Code "auth"}}Credential rejected{{else if eq .Diagnostic.Code "rbac"}}Permission denied{{else}}Kubernetes API unavailable{{end}}</span>{{end}}</p>
+            {{if not .Revoked}}<a class="button quiet" href="/applications?connector={{.ID}}">Manage applications</a>{{end}}
+        </article>
+        {{else}}<p>No cluster connectors yet. Register a connector below to get started.</p>{{end}}
+    </div>
+    </details>
+</section>
+{{if .Selected.ID}}
+<section class="panel">
+    <div class="heading">
+        <div><h2>{{.Selected.Name}}</h2><p>{{.Selected.Cluster}} · {{.Selected.Namespace}}</p><p class="muted">{{if .Selected.Fresh}}Recent report{{if not .Selected.Healthy}}; Kubernetes check failed; showing last known inventory{{end}}{{else}}No recent report; controls unavailable{{end}}</p></div>
+        <a class="button quiet" href="/applications?connector={{.Selected.ID}}">Refresh status</a>
+    </div>
+    {{template "connector-progress" .}}
+    {{if and (not .Selected.Revoked) (not (and .Selected.Fresh .Selected.Healthy))}}
+    <aside>
+        <strong>Get this connection working</strong>
+        <p>Resume local setup on the Kubernetes management computer. If the assistant is closed, start it with the command below and open the one-time authorisation link. Reuse this registration; do not create another for the same cluster.</p>
+        <pre>{{.LocalLaunchCommand false}}</pre>
+        {{if .Selected.PairPending}}
+        <details>
+            <summary>Terminal-only management host</summary>
+            <form method="post" action="/applications">
+                {{template "csrf" .}}
+                <input type="hidden" name="connector" value="{{.Selected.ID}}">
+                <button name="action" value="legacy-token" class="quiet">Issue terminal-only token</button>
+            </form>
+        </details>
+        {{end}}
+        <div class="actions">
+            <a class="button" href="{{.LocalSetupURL}}" target="_blank" rel="noopener noreferrer">Resume local setup</a>
+            <a class="button quiet" href="/applications?connector={{.Selected.ID}}">Refresh connection</a>
+        </div>
+    </aside>
+    {{end}}
+    {{if not .Selected.Revoked}}
+    <details>
+        <summary>Local connection settings</summary>
+        <p>Check the connection, renew credentials, reconnect, enable GPU reporting or generated application credentials, or stop the connector from the authorised local assistant.</p>
+        <p>If it is not running, start <code>make provision-local</code> and authorise the browser on the management computer.</p>
+        <a class="button quiet" href="{{.LocalSetupURL}}" target="_blank" rel="noopener noreferrer">Open local assistant</a>
+    </details>
+    {{end}}
+    <details class="panel">
+        <summary>Connection details and diagnostics</summary>
+        <dl>
+            <dt>Connector ID</dt><dd><code>{{.Selected.ID}}</code></dd>
+            <dt>Kubernetes context</dt><dd>{{if .Selected.Diagnostic.Context}}{{.Selected.Diagnostic.Context}}{{else}}Not reported; upgrade the connector{{end}}</dd>
+            <dt>API endpoint</dt><dd>{{if .Selected.Diagnostic.Endpoint}}<code>{{.Selected.Diagnostic.Endpoint}}</code>{{else}}Not reported{{end}}</dd>
+            <dt>Last report</dt><dd>{{if .Selected.Seen.IsZero}}Not connected{{else}}{{.Selected.Seen.Format "2006-01-02 15:04 UTC"}}{{end}}</dd>
+            <dt>Last successful inventory</dt><dd>{{if .Selected.LastHealthy.IsZero}}Not verified since controller start{{else}}{{.Selected.LastHealthy.Format "2006-01-02 15:04 UTC"}}{{end}}</dd>
+            <dt>Credential expiry (token hint)</dt><dd>{{.Selected.Diagnostic.ExpiryText}}</dd>
+        </dl>
+        {{if .Selected.Diagnostic.Message}}<aside role="status">{{.Selected.Diagnostic.Message}}</aside>{{end}}
+        <details><summary>Advanced: terminal diagnostics</summary>
+        <p>Run a read-only check on the management host. If you used a custom connector config, pass <code>--config PATH</code> before the action.</p>
+        <pre>python3 deploy/cluster-apps.py --connector-id {{.Selected.ID}} doctor</pre>
+        {{if eq .Selected.Diagnostic.Code "auth"}}<p>Managed connectors renew automatically. If renewal fails, stop the local service, refresh the API token, and start it again:</p><pre>python3 deploy/cluster-apps.py --connector-id {{.Selected.ID}} stop-service
+python3 deploy/cluster-apps.py --connector-id {{.Selected.ID}} renew
+python3 deploy/cluster-apps.py --connector-id {{.Selected.ID}} start-service</pre>{{else if or (eq .Selected.Diagnostic.Code "setup") (not .Selected.Fresh)}}<p>Retry with the same connection. This starts an existing local configuration or prompts for the original token if setup was not completed. If setup failed midway, inspect the newly created namespaces before retrying; they are never automatically deleted.</p><pre>{{.ConnectorCommand}}</pre>{{end}}
+        </details>
+        <a class="button quiet" href="/applications?connector={{.Selected.ID}}">Refresh connection</a>
+    </details>
+    {{if .Selected.LastResult}}<aside role="status">{{.Selected.LastResult}}{{if .Selected.Job}} <strong>{{.Selected.Job.Action}} {{.Selected.Job.Name}}</strong>{{end}}</aside>{{end}}
+    {{if .Selected.Revoked}}<p>Connector access has been revoked. Existing workloads remain on the cluster.</p>{{else}}
+    <details class="panel">
+        <summary>Optional: private mesh access</summary>
+        {{if .Selected.MeshNode}}
+        <p>Connector reports its enrolled WireGuard host at <code>{{.Selected.MeshIP}}</code>. Select the devices permitted to connect to each application below.</p>
+        {{else}}
+        <p>To publish a service privately, run the connector on an enrolled Linux machine and enable its local mesh capability once. Existing namespace setup is kept.</p>
+        <pre>python3 deploy/cluster-apps.py --connector-id {{.Selected.ID}} stop-service
+python3 deploy/cluster-apps.py --connector-id {{.Selected.ID}} enable-mesh
+python3 deploy/cluster-apps.py --connector-id {{.Selected.ID}} start-service</pre>
+        <p>Stop a running connector before enabling mesh access. Choose its actual WireGuard host below and supply the interface name during setup. The dedicated Kubernetes namespace receives additional pod port-forward permission; no admin kubeconfig is uploaded.</p>
+        <details>
+            <summary>Show enrolled hosts and addresses</summary>
+            {{range .MeshDevices}}
+            <p><strong>{{.Name}}</strong> · {{.Network}} · <code>{{.IP}}</code><br>Device ID: <code>{{.ID}}</code></p>
+            {{else}}<p>Enroll the management machine in a network using Guided setup first.</p>{{end}}
+        </details>
+        {{end}}
+        <p class="muted">Private IPv4 TCP access only. Publications require a healthy connector and expire if its leases stop; they must be recreated after a controller restart. Enable your network gateway DNS to resolve internal application names.</p>
+    </details>
+    <h2>Installed applications</h2>
+    <div class="cards">
+        {{range .Selected.Apps}}
+        <article>
+            <div class="heading"><div><h3>{{.Name}}</h3><p class="muted">{{.Preset}}</p></div><span class="status-pill {{if eq .Ready .Replicas}}good{{else}}warn{{end}}">{{if eq .Replicas 0}}Stopped{{else}}{{.Ready}} / {{.Replicas}} ready{{end}}</span></div>
+            <p><code>{{.Image}}</code></p>
+            {{if .Service}}<p>Internal TCP: <code>tb-{{.Name}}.{{$.Selected.Namespace}}.svc:{{.Port}}</code></p>{{else}}<p>Service not confirmed.</p>{{end}}
+            <p>{{if .Storage}}{{.Storage}} GiB PVC (retained on removal){{else}}No persistent volume{{end}}</p>
+            {{if .Secret}}
+            <details>
+                <summary>Application credentials</summary>
+                <p>Kubernetes Secret: <code>{{.Secret}}</code>. Password values stay in the cluster. Use an authorised local kubectl context and the same kubeconfig used during setup to inspect them.</p>
+                {{if .PasswordKey}}<pre>kubectl --context {{$.Selected.Diagnostic.ContextCommand}} -n {{$.Selected.Namespace}} get secret {{.Secret}} -o jsonpath='{.data.{{.PasswordKey}}}' | base64 -d; echo</pre>{{end}}
+                {{if eq .Preset "postgres"}}<p>Default user: postgres · default database: postgres (unless supplied in an existing Secret).</p>{{else if eq .Preset "rabbitmq"}}<p>Generated credentials use username tunnelbun. Existing Secrets may use a different user.</p>{{else if eq .Preset "mariadb"}}<p>Generated credentials configure the root account. Create a restricted application database user for routine clients.</p>{{end}}
+            </details>{{end}}
+            {{if and $.Selected.Fresh $.Selected.Healthy (not $.Selected.Job) (not $.ZDR)}}
+            <details>
+                <summary>Manage application</summary>
+                <form method="post" action="/applications">
+                    {{template "csrf" $}}
+                    <input type="hidden" name="connector" value="{{$.Selected.ID}}">
+                    <input type="hidden" name="name" value="{{.Name}}">
+                    <input type="hidden" name="uid" value="{{.UID}}">
+                    <label>Replicas<input name="replicas" type="number" min="0" max="{{if .Storage}}1{{else}}8{{end}}" value="{{.Replicas}}" required></label>
+                    <button name="action" value="scale">Scale / stop</button>
+                    <button class="quiet" name="action" value="restart">Restart</button>
+                    <label>New image<input name="image" value="{{.Image}}" maxlength="255"></label>
+                    <button name="action" value="image">Update image</button>
+                    <details>
+                        <summary>Remove workload</summary>
+                        <p>Removes the Deployment and Service. Persistent storage and Secrets are never deleted by this action.</p>
+                        <label>Type {{.Name}} to confirm<input name="confirm" autocomplete="off"></label>
+                        <button class="danger" name="action" value="delete">Remove application</button>
+                    </details>
+                </form>
+            </details>
+            {{end}}
+            {{if .Mesh}}
+            <aside>
+                <p><strong>{{if .Mesh.Ready}}Private listener ready{{else}}Private listener pending or unavailable{{end}}</strong></p>
+                <p>Mesh endpoint: <code>{{.Mesh.IP}}:{{.Mesh.Port}}</code><br>Internal DNS: <code>{{.Mesh.DNS}}:{{.Mesh.Port}}</code></p>
+                <p>{{.Mesh.Devices}} currently permitted device(s). DNS requires a configured gateway and may take a minute to refresh. An endpoint is not proof of end-to-end reachability.</p>
+                <form method="post" action="/applications">
+                    {{template "csrf" $}}
+                    <input type="hidden" name="connector" value="{{$.Selected.ID}}">
+                    <input type="hidden" name="name" value="{{.Name}}">
+                    <button class="quiet" name="action" value="unpublish">Remove private access</button>
+                </form>
+                <p class="muted">Remove and publish again to change the device list or port.</p>
+            </aside>
+            {{else if and $.Selected.MeshNode $.Selected.Fresh $.Selected.Healthy (not $.Selected.Job) (not $.ZDR) .Service .Ready}}
+            <details>
+                <summary>Publish to private mesh devices</summary>
+                <form method="post" action="/applications">
+                    {{template "csrf" $}}
+                    <input type="hidden" name="connector" value="{{$.Selected.ID}}">
+                    <input type="hidden" name="name" value="{{.Name}}">
+                    <input type="hidden" name="uid" value="{{.UID}}">
+                    <label>Mesh TCP port<input name="mesh_port" type="number" min="1024" max="65535" value="{{if ge .Port 1024}}{{.Port}}{{else}}8080{{end}}" required></label>
+                    <fieldset>
+                        <legend>Allow these enrolled devices</legend>
+                        {{range $.MeshPeers}}
+                        <label><input type="checkbox" name="device" value="{{.ID}}"> {{.Name}} ({{.IP}})</label>
+                        {{else}}<p>No other enrolled devices on this network.</p>{{end}}
+                    </fieldset>
+                    <p>The service remains ClusterIP-only. Selected devices connect to the host's WireGuard address; application-level authentication is still required. Restricted networks need matching network access rules.</p>
+                    {{if $.MeshPeers}}<button name="action" value="publish">Publish privately</button>{{end}}
+                </form>
+            </details>
+            {{end}}
+            <details>
+                <summary>Connect or inspect locally</summary>
+                <p>Use your locally authorised kubectl context. Port forwarding binds only to loopback; do not publish these services on every interface.</p>
+                <pre>kubectl --context {{$.Selected.Diagnostic.ContextCommand}} -n {{$.Selected.Namespace}} get deployment tb-{{.Name}}
+kubectl --context {{$.Selected.Diagnostic.ContextCommand}} -n {{$.Selected.Namespace}} logs deployment/tb-{{.Name}} --tail=100
+kubectl --context {{$.Selected.Diagnostic.ContextCommand}} -n {{$.Selected.Namespace}} port-forward service/tb-{{.Name}} {{.Port}}:{{.Port}}</pre>
+                <p>Use the same kubeconfig as connector setup (export KUBECONFIG to its path if you used a dedicated file). If the context is unreported, replace YOUR_CONTEXT. Logs and Kubernetes credentials remain on your machine. To access from another enrolled device, keep the port-forward running on the Kubernetes management host, then run the following on the remote device (requires authorised mesh SSH access):</p>
+                <pre>ssh -N -L {{.Port}}:127.0.0.1:{{.Port}} USER@MESH_IP</pre>
+                <p>Connect the remote application to 127.0.0.1:{{.Port}}. Replace USER and MESH_IP with the management host account and overlay address. Never bind a database to all interfaces.</p>
+            </details>
+        </article>
+        {{else}}<article><h3>No applications reported</h3><p>Choose an application below when the connector is ready.</p></article>{{end}}
+    </div>
+    <h2>Deploy an application</h2>
+    {{if .ZDR}}<p>Private AI is available under the controller's ZDR policy. Generic applications are not available while ZDR is enabled.</p>{{else if and .Selected.Fresh .Selected.Healthy (not .Selected.Job)}}<p>Choose a template or search public Docker Hub images. No public endpoint is created.</p>{{else}}<p>Connect the cluster and wait for any pending operation before deploying applications.</p>{{end}}
+    <div class="cards">
+        <article>
+            <h3>Pipkin + vLLM</h3>
+            <p>Deploy a private AI workspace and GPU inference server with a Hugging Face model. Includes a temporary ZDR session option.</p>
+            <p class="muted">NVIDIA GPU · TCP 8787 (local access) · model storage</p>
+            {{if and .Selected.Fresh .Selected.Healthy .Selected.GPUInventory.Known}}
+                {{if .Selected.GPUInventory.Blocked}}<p><span class="status-pill warn">GPU setup needed</span></p>{{else}}<p><span class="status-pill good">{{.Selected.GPUInventory.Ready}} GPU resources registered</span></p>{{end}}
+            {{else}}<p><span class="status-pill warn">GPU readiness unknown</span></p>{{end}}
+            <a class="button" href="/quickstart-ai?connector={{.Selected.ID}}">Open Private AI</a>
+
+        </article>
+        {{if and .Selected.Fresh .Selected.Healthy (not .Selected.Job) (not .ZDR)}}
+        {{range .Presets}}
+        <article>
+            <h3>{{.Label}}</h3>
+            <p>{{.Description}}</p>
+            <p class="muted">{{if .Image}}<code>{{.Image}}</code> · {{end}}TCP {{.Port}}{{if .Storage}} · {{.Storage}} GiB storage{{end}}</p>
+            <a class="button {{if ne .Key $.Preset.Key}}quiet{{end}}" href="/applications?connector={{$.Selected.ID}}&amp;preset={{.Key}}#deploy">Configure {{.Label}}</a>
+        </article>
+        {{end}}
+        {{end}}
+    </div>
+    {{if and .Selected.Fresh .Selected.Healthy (not .Selected.Job) (not .ZDR)}}
+    <article class="panel" id="registry">
+        <h3>Find an image on Docker Hub</h3>
+        <p>Search public repositories, then choose a tag. Only your search terms are sent to Docker Hub. Images outside the catalogue require custom configuration; review the publisher and container requirements.</p>
+        <form method="get" action="/applications#registry">
+            <input type="hidden" name="connector" value="{{.Selected.ID}}">
+            <label>Image or publisher<input name="search" value="{{.Search}}" placeholder="postgres, nginx, grafana" maxlength="80" required></label>
+            <button>Search Docker Hub</button>
+        </form>
+        {{if .RegistryError}}<aside>{{.RegistryError}}</aside><p><a href="/applications?connector={{.Selected.ID}}&amp;preset=custom#deploy">Enter an image manually</a></p>{{end}}
+        {{if .ImageRepos}}<div class="cards">{{range .ImageRepos}}<article>
+            <h4>{{.Name}}</h4><p>{{.Description}}</p>{{if .Official}}<p>Docker Official Image (reported by registry)</p>{{end}}
+            <a class="button quiet" href="/applications?connector={{$.Selected.ID}}&amp;repo={{.Name}}#registry">Choose version</a>
+        </article>{{end}}</div>{{else if and .Search (not .RegistryError)}}<p>No matching repositories returned. Try another term or use a template.</p>{{end}}
+        {{if .Repo}}<h4>Versions for {{.Repo}}</h4>{{if .ImageTags}}<div class="cards">{{range .ImageTags}}<article><code>{{.Image}}</code><a class="button quiet" href="/applications?connector={{$.Selected.ID}}&amp;image={{.Image}}#deploy">Use {{.Name}}</a></article>{{end}}</div>{{else if not .RegistryError}}<p>No usable version tags returned. Enter a tagged image manually.</p>{{end}}{{end}}
+    </article>
+    {{end}}
+    {{if and .Selected.Fresh .Selected.Healthy (not .Selected.Job) (not .ZDR)}}
+    <article class="panel" id="deploy">
+        <div class="heading"><div><h2>Deploy {{.Preset.Label}}</h2><p>Target: <strong>{{.Selected.Cluster}} / {{.Selected.Namespace}}</strong></p></div></div>
+        {{if .Error}}<aside role="alert">{{.Error}}</aside>{{end}}
+        <form method="post" action="/applications">
+            {{template "csrf" .}}
+            <input type="hidden" name="connector" value="{{.Selected.ID}}">
+            <input type="hidden" name="preset" value="{{.Preset.Key}}">
+            <div class="form-grid">
+                <label>Application name<input name="name" required maxlength="32" pattern="[a-z][a-z0-9-]*" value="{{.Field "name" .DefaultName}}" placeholder="my-service"><small>Lowercase name used for the internal service, e.g. tb-postgres.</small></label>
+                <label>Container image<input name="image" required maxlength="255" value="{{.Field "image" .Image}}" placeholder="registry.example.org/my-api:1.0"><small>Explicit version or digest. {{if .RepoName}}<a href="/applications?connector={{.Selected.ID}}&amp;repo={{.RepoName}}#registry">Browse versions</a>.{{end}}</small></label>
+            </div>
+            {{if .Preset.SecretKeys}}
+            <fieldset>
+                <legend>Application credentials</legend>
+                {{if .Selected.Diagnostic.GenerateCredentials}}
+                <label><input type="radio" name="credential_mode" value="auto" {{if eq (.Field "credential_mode" .CredentialDefault) "auto"}}checked{{end}}> Generate secure credentials automatically (recommended for the template image)</label>
+                <p>Created locally in Kubernetes. No password value is sent to Tunnelbun. The app card will show where to retrieve credentials after deployment.</p>
+                {{else}}<aside>Automatic credential creation is not enabled on this older connector. Open the local assistant and choose <strong>Enable generated application credentials</strong>. It safely restarts the connector after applying the scoped permission.</aside>
+                <a class="button quiet" href="{{.LocalSetupURL}}" target="_blank" rel="noopener noreferrer">Enable generated credentials locally</a>{{end}}
+                <label><input type="radio" name="credential_mode" value="existing" {{if eq (.Field "credential_mode" .CredentialDefault) "existing"}}checked{{end}}> Use an existing Secret</label>
+                <label>Existing Secret name (only for existing mode)<input name="secret" maxlength="63" value="{{.Field "secret" ""}}" placeholder="postgres-credentials"></label>
+                <details><summary>Existing Secret requirements</summary><p>Required keys: {{.Preset.SecretKeys}}. Create the Secret in the selected namespace with your authorised local kubectl context. The connector deliberately cannot enumerate or read Secret contents.</p></details>
+            </fieldset>
+            {{else if eq .Preset.Key "custom"}}
+            <label>Existing Secret name (optional)<input name="secret" maxlength="63" value="{{.Field "secret" ""}}" placeholder="my-api-credentials"><small>Imports environment keys from a dedicated Secret. Do not paste secret values into this form.</small></label>
+            {{else}}<p>This template does not generate authentication credentials. Keep it within a trusted namespace and configure authentication separately if necessary.</p><input type="hidden" name="secret" value="">{{end}}
+            <p><strong>Recommended configuration:</strong> TCP {{.Preset.Port}} · 1 replica · {{.Preset.CPU}} millicores CPU limit · {{.Preset.Memory}} MiB memory limit · {{if .Preset.Storage}}{{.Preset.Storage}} GiB persistent storage{{else}}no persistent volume{{end}}.</p>
+            <details {{if or (eq .Preset.Key "custom") .Error}}open{{end}}>
+                <summary>{{if eq .Preset.Key "custom"}}Container settings (review required){{else}}Advanced resource settings{{end}}</summary>
+                <div class="form-grid">
+                    <label>TCP listening port<input name="port" type="number" min="1" max="65535" value="{{.Field "port" (printf "%d" .Preset.Port)}}" required {{if ne .Preset.Key "custom"}}readonly{{end}}><small>The actual port inside the container, not the Kubernetes API port.</small></label>
+                    <label>Replicas<input name="replicas" type="number" min="1" max="{{if .Preset.Storage}}1{{else}}8{{end}}" value="{{.Field "replicas" "1"}}" required><small>Persistent volumes support one replica.</small></label>
+                    <label>CPU limit (millicores)<input name="cpu" type="number" min="100" max="32000" value="{{.Field "cpu" (printf "%d" .Preset.CPU)}}" required><small>1000 millicores = one CPU core.</small></label>
+                    <label>Memory limit (MiB)<input name="memory" type="number" min="64" max="65536" value="{{.Field "memory" (printf "%d" .Preset.Memory)}}" required><small>1024 MiB = 1 GiB.</small></label>
+                    <label>Persistent storage (GiB)<input name="storage" type="number" min="{{if .Preset.Storage}}1{{else}}0{{end}}" max="500" value="{{.Field "storage" (printf "%d" .Preset.Storage)}}" required {{if and (ne .Preset.Key "custom") (not .Preset.Storage)}}readonly{{end}}><small>Retained when the application is removed. A default StorageClass is required.</small></label>
+                    {{if eq .Preset.Key "custom"}}
+                    <label>NVIDIA GPUs<input name="gpu" type="number" min="0" max="4" value="{{.Field "gpu" "0"}}" required><small>Requires the NVIDIA device plugin on the cluster.</small></label>
+                    <label>Non-root container UID<input name="uid" type="number" min="1" max="65534" value="{{.Field "uid" "1000"}}" required><small>Check the image documentation; restricted containers cannot run as root.</small></label>
+                    {{else}}<input type="hidden" name="gpu" value="0"><input type="hidden" name="uid" value="999">{{end}}
+                </div>
+                {{if eq .Preset.Key "custom"}}
+                <label>Non-secret environment variables<textarea name="env" rows="3" maxlength="4096" placeholder="APP_ENV=production">{{.Field "env" ""}}</textarea><small>One KEY=value pair per line.</small></label>
+                <label>Container command (optional JSON array)<input name="command" placeholder='["/app/server"]' maxlength="2048" value="{{.Field "command" ""}}"></label>
+                <label>Container arguments (optional JSON array)<input name="args" placeholder='["--port","8080"]' maxlength="2048" value="{{.Field "args" ""}}"></label>
+                <p>Leave command and arguments empty to use the image defaults. Optional persistent volume mounts at /data. TCP readiness checks the listening port, not application-level health.</p>
+                {{end}}
+            </details>
+            <p>Creates a private ClusterIP service and restricted Deployment. Standard retention: application data may be stored. Review the publisher; tags can change. Pin a digest for reproducible deployments.</p>
+            <button name="action" value="create">Deploy {{.Preset.Label}}</button>
+        </form>
+    </article>
+    {{end}}
+    <details><summary>Revoke connector</summary><p>Stops remote management, not existing workloads. Revoke the Kubernetes credential locally as well.</p><form method="post" action="/applications">{{template "csrf" .}}<input type="hidden" name="connector" value="{{.Selected.ID}}"><button class="danger" name="action" value="revoke">Revoke connector</button></form></details>
+    {{end}}
+</section>
+{{end}}
+<details class="panel" id="connect-cluster" {{if or .NewConnection (not .Connectors)}}open{{end}}>
+    <summary>{{if .Connectors}}Connect another cluster{{else}}Connect your first cluster{{end}}</summary>
+    <p>Use your existing cluster or finish the local cluster wizard first. Register a connection once per dedicated namespace, then open its guided local setup. HTTPS and the verified controller CA are required.</p>
+    <form method="post" action="/applications">
+        {{template "csrf" .}}
+        <label>Connection name<input name="name" required maxlength="55" value="{{.RegisterName}}" placeholder="home-cluster-apps"></label>
+        <button name="action" value="register">Continue to setup</button>
+    </form>
+    <p>Use a dedicated namespace with the restricted Pod Security standard. Kubernetes service-account credentials are local; application secrets never pass through Tunnelbun. See <a href="/docs/kubernetes">Kubernetes guide</a> and the repository application guide.</p>
+</details>
+{{end}}
+{{template "foot" .}}

@@ -116,15 +116,15 @@ func (s *Server) makePage(r *http.Request, section string) page {
 	v.FilterNetwork = r.URL.Query().Get("network")
 	v.FilterState = r.URL.Query().Get("state")
 	for _, n := range v.Data.Nodes {
+		if section == "my-devices" && n.Owner != l.User {
+			continue
+		}
 		if !n.Revoked {
 			v.Active++
 			v.Counts[n.Network]++
 			if recent(n) {
 				v.Recent++
 			}
-		}
-		if section == "my-devices" && n.Owner != l.User {
-			continue
 		}
 		if !matches(v.Query, n.Name, n.IP, n.Owner, n.Endpoint, n.Network) || v.FilterNetwork != "" && v.FilterNetwork != n.Network {
 			continue
@@ -244,13 +244,7 @@ func recent(n core.Node) bool {
 	return !n.Static && !n.LastSeen.IsZero() && time.Since(n.LastSeen) < 2*time.Minute
 }
 func (s *Server) adminPage(w http.ResponseWriter, r *http.Request) {
-	l := s.layout(r, "", "")
-	if l.User == "" {
-		http.Redirect(w, r, "/login", 303)
-		return
-	}
-	if !l.Admin {
-		fail(w, 403)
+	if _, ok := s.requireAdmin(w, r); !ok {
 		return
 	}
 	section := strings.TrimPrefix(r.URL.Path, "/")
@@ -282,7 +276,7 @@ func (s *Server) adminPage(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) myDevices(w http.ResponseWriter, r *http.Request) {
 	if _, _, ok := s.idp.Auth(r); !ok {
-		http.Redirect(w, r, "/login?request=tunnelbun-devices", 303)
+		s.signIn(w, r)
 		return
 	}
 	v := s.makePage(r, "my-devices")
