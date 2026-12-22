@@ -1,36 +1,79 @@
-# Identity credential security
+# Identity and account security
 
-## Installation and recovery
+[Handbook](README.md) · [API keys](controller-automation.md) · [Recovery](dual-database.md)
 
-The relational controller generates a random 32-byte key at initial installation and stores it in `<STATE_FILE>.identity-key` (0600). This is a JSON-encoded base64 key, not a password. The standard installed path is `/var/lib/tunnelbun/state.sqlite3.identity-key`. PostgreSQL uses the same local anchor convention. The controller encrypts recoverable MFA TOTP seeds and active RSA signing private keys with AES-256-GCM, a random nonce, and authenticated purpose/entity identifiers before writing SQL rows. Passwords, recovery codes and hashed bearer credentials are not reversibly encrypted. Retired signing public keys remain public.
+> **Before you start:** an authenticated administrator for account changes. Done when the intended person can sign in with the required factor and removed access is denied.
 
-Do not copy this key into source archives, logs or database-only snapshots. Protect the controller state directory and independent backups. Missing, malformed, publicly readable or incorrect keys cause startup to fail; do not generate a replacement for an existing database. No migration is provided: use a fresh development directory for any earlier unencrypted database. The schema number remains 4, but plaintext credentials are rejected.
+## Manage people and access
 
-Encrypted controller backups include the matching key, installation marker and CA. Restore these together with the database. The backup checker validates key format, not whether the key decrypts the actual credentials; validate by starting an isolated restored controller and checking login, MFA and signing. Use private encrypted staging storage. A database-only compromise does not expose these encrypted fields, but compromise of both key and database, or the live controller, does. Encryption-key rotation is not implemented. In case of suspected exposure, treat credentials as compromised, revoke signing keys and reset affected MFA enrollment; recreate development installations as necessary.
+Open **Administration → People & access** for users, groups, OIDC clients
+and LDAP import. Grant only necessary groups and network memberships.
+Use **Share access** to create an invitation instead of sharing your own
+credentials or WireGuard profile. LDAP import is not continuous
+deprovisioning: reconcile membership and account termination explicitly.
 
-## Signing key lifecycle
+![Identity and access workspace](assets/screenshots/identity.png)
 
-For ordinary rotation, stop the controller and run `rotate-oidc-key --confirm` with the same state, database settings and active administrator (`BOOTSTRAP_USER`). The previous public key remains available for 24 hours. For compromised signing keys use `revoke-oidc-keys --confirm` instead. Emergency rotation atomically installs a new signing key and removes all retired verification keys. Installed service example:
+## Enable MFA
+
+Open **Security**, supply the current password and choose **Set up
+authenticator**. Enter the displayed key in a TOTP app (six digits, SHA1,
+30 seconds), then confirm with a fresh code. Save the ten single-use recovery
+codes offline; they appear once. Sign out and test the new factor.
+
+![Account security before MFA enrollment](assets/screenshots/security.png)
+
+An enrolled administrator can enable **Require MFA for all users** after
+reauthentication. Accounts without MFA are restricted to a short enrollment
+session; users enroll then sign in again. Changing mandatory policy
+invalidates human sessions and keys, not machine/device credentials.
+Password reset does not disable MFA. Keep host time synchronized.
+
+## Revoke identity or recover access
+
+On Security, use **Revoke all sessions** with the current password and
+factor. This invalidates the account's sessions, pending authorization codes,
+opaque OIDC tokens and human-owned automation keys without removing its
+authenticator. Account/group changes similarly invalidate affected human
+credentials. Independently revoke device VPN, service, execution-host and
+connector credentials when retiring them. An offline relying party may accept
+an already signed ID token until expiration; purge cached keys when required.
+
+For administrator lockout, on the trusted installed host use
+`make reset-password` for password recovery. For offline factor reset,
+stop the controller and use its actual service environment:
 
 ```sh
 sudo systemctl stop tunnelbun.service
 sudo systemd-run --wait --pipe --collect -p User=tunnelbun -p Group=tunnelbun \
   -p EnvironmentFile=/etc/tunnelbun/control.env \
-  /usr/local/bin/tunnelbun revoke-oidc-keys --confirm
+  /usr/local/bin/tunnelbun reset-mfa --user USER --confirm
 sudo systemctl start tunnelbun.service
 ```
 
-Purge relying-party JWKS caches and require reauthentication. Already issued JWTs can still validate against cached old public keys; external offline validation cannot be remotely revoked. Restart clears local in-memory sessions, pending authorization codes and opaque access tokens. Preserve encrypted backups securely; older backups may contain old signing keys.
+Replace USER. Enroll again immediately. Mandatory MFA policy remains in
+force. These administrative commands must never be exposed through MCP.
 
-## OAuth protocol
+## OIDC and key rotation
 
-Discovery advertises `/oidc/revoke` and issuer identification (`iss`) in authorization responses. Revocation accepts POST form encoding with `token` and public `client_id`, or confidential client authentication using HTTP Basic or body credentials, never both. Unknown or foreign-client tokens return 200 without revealing existence or changing another client's tokens. Malformed forms are rejected; authenticated clients may revoke their own opaque access tokens. This is not JWT revocation. No refresh tokens are issued. Consent is bound to the same authenticated browser session, user version and authentication context; authorization codes remain one-use and PKCE S256 is required.
+Use the verified canonical HTTPS issuer and discovery path shown by the
+controller. Configure the exact redirect URI, client type and secret where
+appropriate. Authorization codes are one-use, PKCE S256 required; there are
+no refresh tokens. Opaque-token revocation is available at `/oidc/revoke`
+with authenticated client ownership; it is not remote JWT revocation.
 
-## Operator verification
+For normal signing-key rotation, stop the service and run
+`rotate-oidc-key --confirm` under the same service account/environment as the
+offline example above, then start it again. The previous public key overlaps
+for 24 hours. For compromised keys, use `revoke-oidc-keys --confirm` instead;
+purge relying-party JWKS caches and require reauthentication.
 
-1. Build the standard driver-linked controller; run `make test` and `make vet`.
-2. Start a fresh SQLite and PostgreSQL installation; verify encrypted `tb1:` envelopes for active signing keys and enrolled TOTP seeds. Never print plaintext credentials.
-3. Restart, verify MFA and an OIDC authorization flow. Verify an isolated copy refuses a missing or incorrect key.
-4. Exercise ordinary and emergency signing-key rotation, and check relying-party cache invalidation.
-5. Test both client authentication methods, cross-client revocation and invalidated access tokens.
-6. Restore an encrypted backup into isolated state, verify matching key and successful MFA/OIDC. Perform independent OIDC interoperability and security testing before production.
+Recoverable TOTP seeds and active signing private keys are encrypted with the
+installation's private identity key. Backup the key, database, recovery
+marker and CA together. Missing/mismatched encryption keys cause startup
+failure. Passwords, recovery codes and bearer keys are hashed; the whole
+database is not encrypted by these mechanisms. See [database recovery](dual-database.md).
+
+## Where next?
+
+[Review backup and recovery](dual-database.md).

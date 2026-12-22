@@ -139,6 +139,7 @@ func (s *Server) routes() http.Handler {
 	m.HandleFunc("GET /audit", s.adminPage)
 	m.HandleFunc("GET /docs", s.docs)
 	m.HandleFunc("GET /docs/{topic}", s.docs)
+	m.HandleFunc("GET /docs/images/{file}", s.docImage)
 	s.idp.RenderAccountSecurity = func(w http.ResponseWriter, v identity.SecurityView, status int) {
 		renderHTML(w, "security.html", v, status)
 	}

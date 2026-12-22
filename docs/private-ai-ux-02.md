@@ -1,5 +1,0 @@
-# Private AI UX checkpoint 02
-
-The guided confirmation form now uses an administrator-only CSRF-protected POST. After immutable inputs are revalidated, the controller registers the workspace for status tracking before presenting the local launch command. GET previews remain read-only. Tracking is audited and bounded by the existing eight-workspace limit. Existing manual tracking is retained as recovery under advanced details. The selected model PVC is carried through review and confirmation.
-
-No Kubernetes RBAC expansion, remote shell, ZDR changes or schema changes. Tracking is still in memory; audit entries are not a durable job queue. Launch still requires the local terminal and kubeconfig. Persistent jobs, secure pairing, discovery of untracked workspaces, reliable cancellation and managed application access remain outstanding. Python provisioning tests passed (38); Go tests could not run because the webpush-go dependency was unavailable and DNS/network access to the Go proxy failed. The new Go regression is included but unverified.

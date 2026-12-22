@@ -28,7 +28,7 @@ with sync_playwright() as pw:
         response = page.goto(a.base+path, wait_until='load')
         assert response.status == 200, (path, response.status)
         assert page.locator('h1').count() == 1, path
-        assert page.locator('script').count() == 0, path
+        assert page.locator('script:not([src="/copy-command.js"])').count() == 0, path
         assert page.evaluate(
             'document.documentElement.scrollWidth <= innerWidth+1'), (path, 'horizontal page overflow')
 
@@ -86,17 +86,22 @@ with sync_playwright() as pw:
     invite_page.wait_for_url('**/connect?network=browser-office')
     assert invite_page.locator('script').count() == 0
     invite_context.close()
-    for path in ['/devices', '/audit', '/identity', '/identity?tab=groups', '/identity?tab=clients', '/identity?tab=ldap', '/identity?tab=audit', '/account/security', '/my-devices', '/activate', '/connect', '/onboarding', '/docs', '/docs/onboarding', '/networks/browser-office/setup', '/docs/chromecast', '/clusters', '/rtc']:
+    for path in ['/devices', '/audit', '/identity', '/identity?tab=groups', '/identity?tab=clients', '/identity?tab=ldap', '/identity?tab=audit', '/account/security', '/my-devices', '/activate', '/connect', '/onboarding', '/docs', '/docs/onboarding', '/networks/browser-office/setup', '/docs/chromecast', '/docs/private-ai', '/docs/troubleshoot', '/clusters', '/rtc']:
         visit(path)
+    visit('/docs')
     shot('documentation.png')
     page.get_by_label('Find a guide').fill('Android')
     page.get_by_role('button', name='Search').click()
     assert page.locator('.doc-links').get_by_role('link',
                                                   name='Connect a device', exact=True).count() == 1
     visit('/docs/connect')
+    visit('/docs/private-ai')
+    assert page.get_by_role('navigation', name='On this page').is_visible()
+    assert page.get_by_role('link', name='4. Use Pipkin').is_visible()
+    assert page.locator('textarea.copy-command').count() > 0
     for width in (360, 768):
         page.set_viewport_size({'width': width, 'height': 820})
-        for path in ['/', '/networks', '/networks/browser-office', '/devices', '/identity', '/identity?tab=ldap', '/account/security', '/connect', '/activate', '/onboarding', '/docs', '/docs/gateway', '/docs/onboarding', '/networks/browser-office/setup', '/docs/chromecast', '/clusters', '/rtc']:
+        for path in ['/', '/networks', '/networks/browser-office', '/devices', '/identity', '/identity?tab=ldap', '/account/security', '/connect', '/activate', '/onboarding', '/docs', '/docs/gateway', '/docs/onboarding', '/networks/browser-office/setup', '/docs/chromecast', '/docs/private-ai', '/docs/troubleshoot', '/clusters', '/rtc']:
             visit(path)
         if width == 360:
             visit('/account/security')
