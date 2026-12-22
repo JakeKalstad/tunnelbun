@@ -19,6 +19,7 @@ type clusterHost struct {
 	Inventory              core.Infrastructure
 }
 type clusterView struct {
+	Inventory               computeInventory
 	Local                   bool
 	Step                    string
 	Steps                   []wizardStep
@@ -39,6 +40,7 @@ var clusterName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}[a-z0-9]$|^[a-z]$`)
 
 func (s *Server) clusterRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /clusters", s.clusters)
+	m.HandleFunc("GET /catalogue", s.cataloguePage)
 	m.HandleFunc("GET /gpu-setup", s.gpuSetup)
 }
 func clusterCIDR(raw string) (netip.Prefix, error) {
@@ -252,6 +254,9 @@ func (s *Server) clusters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v.Network = network
+	if network == "" && r.URL.Query().Get("host") == "" {
+		v.Inventory = s.computeView(r)
+	}
 	v.Issuer = s.idp.Issuer
 	for _, c := range s.idp.Store.Snapshot().Clients {
 		if c.Public {

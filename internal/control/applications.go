@@ -2,6 +2,7 @@ package control
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -109,6 +110,7 @@ type appPoll struct {
 }
 type appConnector struct {
 	ID, Name, Cluster, Namespace string
+	HostName                     string
 	Seen                         time.Time
 	Fresh, Healthy, Revoked      bool
 	PairPending                  bool
@@ -136,6 +138,7 @@ type appManager struct {
 	pairings   map[string]clusterPairChallenge
 }
 type appView struct {
+	Inventory computeInventory
 	Layout
 	Connectors                                       []appConnector
 	Selected                                         appConnector
@@ -362,7 +365,14 @@ func (v appView) LocalSetupURL() string {
 	if v.GPUConnect {
 		mode = "gpu"
 	}
-	q := url.Values{"connector": {id}, "controller": {v.Issuer}, "mode": {mode}}
+	return localSetupURL(id, v.Issuer, mode)
+}
+
+// Local browser operations must remain on the management computer, not the
+// controller's LAN/mDNS listener. The controller origin itself is preserved
+// verbatim for HTTPS pairing and subsequent activation/return links.
+func localSetupURL(id, issuer, mode string) string {
+	q := url.Values{"connector": {id}, "controller": {issuer}, "mode": {mode}}
 	return "http://127.0.0.1:8765/?" + q.Encode()
 }
 
@@ -504,6 +514,7 @@ func (s *Server) applicationsPage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	v.Inventory = s.computeFromApplications(v)
 	renderHTML(w, "applications.html", v, 200)
 }
 func (s *Server) applicationsAction(w http.ResponseWriter, r *http.Request) {
@@ -584,28 +595,47 @@ func (s *Server) applicationsAction(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/applications", 303)
 		return
 	}
-	// Generic apps are not asserted to meet ZDR. Do not launch or mutate them
-	// while the controller requires that policy (use the dedicated AI flow).
-	if s.settings.ZeroDataRetention {
-		s.browserProblem(w, r, "Blocked by your retention policy", "Generic Kubernetes application changes are disabled by controller ZDR policy. Use the dedicated Private AI setup for compatible workloads.", "/quickstart-ai")
+	_, e := s.queueApplication(id, action, sess.Username, r.PostForm)
+	if e != nil {
+		if errors.Is(e, core.ErrDenied) {
+			s.browserProblem(w, r, "Blocked by your retention policy", "Generic Kubernetes application changes are disabled by controller ZDR policy. Use the dedicated Private AI setup for compatible workloads.", "/quickstart-ai")
+		} else if action == "create" && errors.Is(e, core.ErrInvalid) {
+			q := r.URL.Query()
+			q.Set("connector", id)
+			q.Set("preset", r.PostForm.Get("preset"))
+			r.URL.RawQuery = q.Encode()
+			v := s.applicationView(r)
+			v.Layout.Error = e.Error()
+			v.Draft = r.PostForm
+			v.Inventory = s.computeFromApplications(v)
+			renderHTML(w, "applications.html", v, 400)
+		} else {
+			apiError(w, e)
+		}
 		return
+	}
+	http.Redirect(w, r, back, 303)
+}
+
+// queueApplication is shared by browser, REST and MCP. Its returned job is a
+// queue receipt, not a claim that the connector completed a deployment.
+func (s *Server) queueApplication(id, action, actor string, form url.Values) (any, error) {
+	if s.settings.ZeroDataRetention {
+		return nil, core.ErrDenied
 	}
 	s.apps.mu.Lock()
-	locked := true
-	defer func() {
-		if locked {
-			s.apps.mu.Unlock()
-		}
-	}()
+	defer s.apps.mu.Unlock()
+	h, ok := s.store.Snapshot().ExecutionHosts[id]
+	if !ok || h.Revoked || !strings.HasPrefix(h.Name, "kube-") {
+		return nil, core.ErrDenied
+	}
 	c := s.apps.expire(s.apps.connectors[id], time.Now())
 	if !c.Fresh || !c.Healthy || c.Job != nil {
-		http.Error(w, "Connector not ready or an operation is already pending. Refresh and retry.", 409)
-		return
+		return nil, core.ErrConflict
 	}
-	name := r.PostForm.Get("name")
-	if !appName.MatchString(name) && action != "create" {
-		fail(w, 400)
-		return
+	name := form.Get("name")
+	if !appName.MatchString(name) {
+		return nil, core.ErrInvalid
 	}
 	var found *appReport
 	for _, a := range c.Apps {
@@ -624,62 +654,44 @@ func (s *Server) applicationsAction(w http.ResponseWriter, r *http.Request) {
 		} else if len(c.Apps) >= 32 {
 			e = fmt.Errorf("This connector has reached its 32 application limit.")
 		} else {
-			j.Spec, e = parseAppSpec(r.PostForm)
+			j.Spec, e = parseAppSpec(form)
 		}
 		if e == nil && j.Spec.CredentialMode == "auto" && !c.Diagnostic.GenerateCredentials {
 			e = fmt.Errorf("Enable generated credentials on this connector first, or select an existing Secret")
 		}
 	case "scale", "image", "restart", "delete":
-		if found == nil || found.UID != r.PostForm.Get("uid") {
-			fail(w, 409)
-			return
+		if found == nil || found.UID != form.Get("uid") {
+			return nil, core.ErrConflict
 		}
 		j.UID = found.UID
 		switch action {
 		case "scale":
-			j.Replicas, e = appInt(r.PostForm, "replicas", 0, 8)
+			j.Replicas, e = appInt(form, "replicas", 0, 8)
 			if found.Storage > 0 && j.Replicas > 1 {
 				e = fmt.Errorf("persistent workloads support only one replica")
 			}
 		case "image":
-			j.Image = r.PostForm.Get("image")
+			j.Image = form.Get("image")
 			if !validAppImage(j.Image) {
 				e = fmt.Errorf("provide an explicit image tag or digest")
 			}
 		case "delete":
-			if r.PostForm.Get("confirm") != name {
+			if form.Get("confirm") != name {
 				e = fmt.Errorf("type the application name to confirm removal")
 			}
 		}
 	default:
-		fail(w, 400)
-		return
+		return nil, core.ErrInvalid
 	}
 	if e != nil {
-		if action == "create" {
-			s.apps.mu.Unlock()
-			locked = false
-			q := r.URL.Query()
-			q.Set("connector", id)
-			q.Set("preset", r.PostForm.Get("preset"))
-			r.URL.RawQuery = q.Encode()
-			v := s.applicationView(r)
-			v.Layout.Error = e.Error()
-			v.Draft = r.PostForm
-			renderHTML(w, "applications.html", v, 400)
-		} else {
-			http.Error(w, e.Error(), 400)
-		}
-		return
+		return nil, fmt.Errorf("%w: %s", core.ErrInvalid, e)
 	}
 	j.ID, e = core.Secret()
 	if e != nil {
-		fail(w, 500)
-		return
+		return nil, e
 	}
-	if e = s.store.AuditClusterApplication(id, action, name, sess.Username); e != nil {
-		apiError(w, e)
-		return
+	if e = s.store.AuditClusterApplication(id, action, name, actor); e != nil {
+		return nil, e
 	}
 	if action == "delete" || (action == "scale" && j.Replicas == 0) {
 		delete(c.Publications, name)
@@ -687,7 +699,7 @@ func (s *Server) applicationsAction(w http.ResponseWriter, r *http.Request) {
 	c.Job, c.JobTime, c.Delivered = j, time.Now(), false
 	c.LastResult = "Operation queued."
 	s.apps.connectors[id] = c
-	http.Redirect(w, r, back, 303)
+	return map[string]any{"queued": true, "job_id": j.ID, "connector": id, "name": name, "action": action}, nil
 }
 
 func (s *Server) applicationsPoll(w http.ResponseWriter, r *http.Request) {

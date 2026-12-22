@@ -69,10 +69,11 @@ type Server struct {
 	settings        Settings
 }
 type page struct {
-	Wizard       overviewWizard
-	Capabilities capabilitiesView
-	ShowCreate   bool
-	LegacySetup  bool
+	ComputeByDevice map[string][]appConnector
+	Wizard          overviewWizard
+	Capabilities    capabilitiesView
+	ShowCreate      bool
+	LegacySetup     bool
 	Layout
 	Issuer, Invite, Query, FilterNetwork, FilterState string
 	Data                                              core.Data
@@ -171,6 +172,11 @@ func (s *Server) routes() http.Handler {
 	m.HandleFunc("POST /api/v1/join", s.join)
 	m.HandleFunc("GET /api/v1/nodes/{id}/config", s.config)
 	m.HandleFunc("POST /api/v1/nodes/{id}/health", s.healthAPI)
+	m.HandleFunc("GET /copy-command.js", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := assets.ReadFile("web/copy-command.js")
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Write(b)
+	})
 	m.HandleFunc("GET /style.css", func(w http.ResponseWriter, r *http.Request) {
 		b, _ := assets.ReadFile("web/style.css")
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")

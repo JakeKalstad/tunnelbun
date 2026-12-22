@@ -116,7 +116,7 @@ CREATE TABLE automation_keys (
  token_hash TEXT PRIMARY KEY NOT NULL, id TEXT NOT NULL UNIQUE,
  name TEXT NOT NULL, owner TEXT NOT NULL,
  network_id TEXT NOT NULL REFERENCES networks(id),
- scope TEXT NOT NULL CHECK(scope IN ('read','devices','network')),
+ scope TEXT NOT NULL CHECK(scope IN ('read','devices','network','controller-read','controller')),
  expires TEXT NOT NULL, identity_version BIGINT NOT NULL,
  service BOOLEAN NOT NULL,
  CHECK(NOT service OR scope='read'),

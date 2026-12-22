@@ -37,8 +37,8 @@
             <p>Already installed Hermes in your home directory? Use interactive mode for development. For an unattended service, install a separate trusted system-wide runtime.</p>
             <h3>Interactive mode</h3>
             <p>Uses your existing Linux user account and runtime. Find the executable on the execution host:</p>
-            <pre>command -v hermes
-readlink -f "$(command -v hermes)"</pre>
+            <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">command -v hermes
+readlink -f "$(command -v hermes)"</textarea>
             <p>Do not change ownership of your home directory. Interactive mode isolates network routes, not your user files.</p>
             <h3>Managed service</h3>
             <p>Install a verified runtime using your package manager or a reviewed runtime bundle under <code>/opt</code> or <code>/usr/local</code>. For a Python runtime, install its dependencies into a dedicated system-owned virtual environment, not a copy or symlink of your home-directory launcher. Hermes' normal user install is not suitable as-is; consult its <a href="https://hermes-agent.nousresearch.com/docs/getting-started/installation">installation guide</a> for runtime prerequisites.</p>
@@ -51,7 +51,7 @@ readlink -f "$(command -v hermes)"</pre>
                 <label>Managed executable (absolute path)<input name="runtime" value="{{.RuntimePath}}" required></label>
                 <button class="quiet">Update command</button>
             </form>
-            <pre>tunnelbunctl agent-vpn check-runtime {{.RuntimePath}}</pre>
+            <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">tunnelbunctl agent-vpn check-runtime {{.RuntimePath}}</textarea>
             <p>Configure the managed runtime for non-interactive use with its own service home and file-based credentials. A successful path check is not a compatibility test. A managed workload cannot reach ordinary internet services; arrange approved model access over the mesh.</p>
             <a class="button" href="/connect?platform=agent&amp;step=run&amp;runtime={{.RuntimePath}}&amp;namespace={{.AgentNamespace}}{{if .Selected}}&amp;network={{.Selected}}{{end}}">Continue to deployment</a>
             {{else if eq .AgentStep "run"}}<h2>Start on your Linux host</h2>
@@ -60,7 +60,7 @@ readlink -f "$(command -v hermes)"</pre>
                 <p>Starts after reboot, with its own Linux identity and default-deny traffic rules. Requires a
                     system-wide runtime installed in a root-owned directory. CPU-only by default, with no access to your home directory.
                 </p>
-                <pre>sudo tunnelbunctl agent-vpn deploy {{.AgentNamespace}} auto -- {{.RuntimePath}}</pre>
+                <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">sudo tunnelbunctl agent-vpn deploy {{.AgentNamespace}} auto -- {{.RuntimePath}}</textarea>
                 <p>Use the checked absolute runtime path. If automatic profile discovery fails or finds several profiles, replace <code>auto</code> with the actual downloaded <code>.conf</code> path in quotes. Add the runtime’s appropriate non-interactive command arguments. By default, only VPN DNS and loopback are
                     allowed. Add <code>--allow ADDRESS/32</code> before <code>--</code> for each permitted mesh peer;
                     add <code>--listen 8000</code> only if a server must accept TCP connections from permitted peers. On
@@ -72,24 +72,24 @@ readlink -f "$(command -v hermes)"</pre>
                 <details>
                     <summary>Run a managed NVIDIA inference service</summary>
                     <p>On the execution host, list available physical GPUs and copy the UUID of the GPU to assign.</p>
-                    <pre>tunnelbunctl agent-vpn gpu-list</pre>
+                    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">tunnelbunctl agent-vpn gpu-list</textarea>
                     <p>Replace GPU-UUID and the model path with your actual values. Models must be available locally
                         in a runtime-readable directory. Choose a permitted mesh client address and grant the same
                         service in Network access.</p>
-                    <pre>sudo tunnelbunctl agent-vpn deploy {{.AgentNamespace}} auto \
+                    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">sudo tunnelbunctl agent-vpn deploy {{.AgentNamespace}} auto \
     --gpu GPU-UUID --memory-mib 8192 --cpu-percent 400 \
     --allow MESH_CLIENT/32 --listen 8000 \
-    -- /opt/vllm/bin/vllm serve /opt/models/model --host 0.0.0.0</pre>
+    -- /opt/vllm/bin/vllm serve /opt/models/model --host 0.0.0.0</textarea>
                     <p>GPU access is experimental. The managed service exposes only the selected physical GPU and
                         required NVIDIA control devices. GPU memory is not a hard quota. Use a dedicated VM or host
                         for mutually untrusted workloads.</p>
                 </details>
                 <details>
                     <summary>Inspect and manage workloads on the execution host</summary>
-                    <pre>sudo tunnelbunctl agent-vpn managed-list
+                    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">sudo tunnelbunctl agent-vpn managed-list
 sudo tunnelbunctl agent-vpn start {{.AgentNamespace}}
 sudo tunnelbunctl agent-vpn stop {{.AgentNamespace}}
-sudo tunnelbunctl agent-vpn restart {{.AgentNamespace}}</pre>
+sudo tunnelbunctl agent-vpn restart {{.AgentNamespace}}</textarea>
                     <p>These commands report actual systemd state locally. The controller does not yet receive
                         workload status or issue remote lifecycle operations.</p>
                 </details>
@@ -99,8 +99,8 @@ sudo tunnelbunctl agent-vpn restart {{.AgentNamespace}}</pre>
                         reads the file under <code>$CREDENTIALS_DIRECTORY</code>. Do not put secret values in shell
                         arguments. The managed runtime must support reading credentials from files.</p>
                 </details>
-                <pre>sudo tunnelbunctl agent-vpn managed-status {{.AgentNamespace}}
-sudo tunnelbunctl agent-vpn logs {{.AgentNamespace}}</pre>
+                <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">sudo tunnelbunctl agent-vpn managed-status {{.AgentNamespace}}
+sudo tunnelbunctl agent-vpn logs {{.AgentNamespace}}</textarea>
             </details>
             <details>
                 <summary>Interactive development / GPU runtime</summary>
@@ -111,8 +111,8 @@ sudo tunnelbunctl agent-vpn logs {{.AgentNamespace}}</pre>
                         class="quiet">Update commands</button></form>
                 <p>With the current tunnelbunctl installed, run these commands in a terminal. The first command lets you
                     choose the downloaded profile. If none is found, supply the path explicitly, for example <code>sudo tunnelbunctl agent-vpn create {{.AgentNamespace}} "$HOME/Downloads/agent.conf"</code> (replace the filename with your actual profile).</p>
-                <pre>sudo tunnelbunctl agent-vpn create {{.AgentNamespace}}
-sudo tunnelbunctl agent-vpn run {{.AgentNamespace}} -- hermes</pre>
+                <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">sudo tunnelbunctl agent-vpn create {{.AgentNamespace}}
+sudo tunnelbunctl agent-vpn run {{.AgentNamespace}} -- hermes</textarea>
                 <p>For a model server, use
                     <code>sudo tunnelbunctl agent-vpn run {{.AgentNamespace}} -- vllm serve MODEL</code> in another terminal.
                     Both share their private loopback.</p>
@@ -123,25 +123,25 @@ sudo tunnelbunctl agent-vpn run {{.AgentNamespace}} -- hermes</pre>
                     host itself. Use the official Tunnelbun controller over verified HTTPS.</p>{{if .Bundles}}<p><a
                         href="/downloads/tunnelbunctl-linux-amd64.tar.gz">Linux x86-64 bundle</a> · <a
                         href="/downloads/tunnelbunctl-linux-arm64.tar.gz">Linux ARM64 bundle</a></p>{{end}}
-                <pre>sudo apt install wireguard-tools iproute2 python3 util-linux nftables
+                <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">sudo apt install wireguard-tools iproute2 python3 util-linux nftables
 tar -xzf ~/Downloads/tunnelbunctl-linux-amd64.tar.gz tunnelbunctl
-sudo install -m 0755 tunnelbunctl /usr/local/bin/tunnelbunctl</pre>
+sudo install -m 0755 tunnelbunctl /usr/local/bin/tunnelbunctl</textarea>
                 <p>For ARM64 substitute the ARM64 archive.</p>
             </details><a class="button"
                 href="/connect?platform=agent&amp;step=verify&amp;namespace={{.AgentNamespace}}{{if .Selected}}&amp;network={{.Selected}}{{end}}">Verify
                 agent →</a>{{else}}<h2>Check the isolated VPN</h2>
             <h3>Managed service</h3>
-            <pre>sudo tunnelbunctl agent-vpn managed-status {{.AgentNamespace}}
-sudo tunnelbunctl agent-vpn logs {{.AgentNamespace}}</pre>
+            <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">sudo tunnelbunctl agent-vpn managed-status {{.AgentNamespace}}
+sudo tunnelbunctl agent-vpn logs {{.AgentNamespace}}</textarea>
             <h3>Interactive namespace</h3>
-            <pre>sudo tunnelbunctl agent-vpn status {{.AgentNamespace}}
-sudo tunnelbunctl agent-vpn run {{.AgentNamespace}} -- ip route</pre>
+            <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">sudo tunnelbunctl agent-vpn status {{.AgentNamespace}}
+sudo tunnelbunctl agent-vpn run {{.AgentNamespace}} -- ip route</textarea>
             <p>Only assigned routes should appear, with no default route. A recent handshake is expected after
                 contacting a mesh peer.</p><a class="button" href="/my-devices">View enrolled devices</a>
             <details>
                 <summary>Stop and remove</summary>
                 <p>Stop the agent process, then run:</p>
-                <pre>sudo tunnelbunctl agent-vpn remove {{.AgentNamespace}}</pre>
+                <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">sudo tunnelbunctl agent-vpn remove {{.AgentNamespace}}</textarea>
                 <p>Revoke its registration in My devices. Interactive mode needs recreation after reboot. Managed mode
                     starts automatically; use <code>agent-vpn stop NAME</code> and <code>agent-vpn destroy NAME</code>
                     instead.</p>

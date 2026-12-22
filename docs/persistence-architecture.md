@@ -1,6 +1,6 @@
 # Persistence architecture — observation separation
 
-> **Current persistence status:** schema 4 relational SQLite/PostgreSQL is now the sole controller storage architecture. Legacy persistence descriptions below are historical; use [current database operations](dual-database.md) for setup and verification gates. No legacy migration is planned.
+> **Current persistence status:** schema 5 relational SQLite/PostgreSQL is now the sole controller storage architecture. Legacy persistence descriptions below are historical; use [current database operations](dual-database.md) for setup and verification gates. No legacy migration is planned.
 
 Durable network and identity configuration remains in the existing SQLite snapshot registries. The audit history remains in its independent relational table. This increment deliberately does not migrate the database schema or claim full normalisation.
 

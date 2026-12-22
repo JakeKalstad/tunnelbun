@@ -1,0 +1,28 @@
+{
+  "profile": "standard",
+  "summary": {
+    "PASS": 2,
+    "FAIL": 0,
+    "BLOCKED": 0,
+    "SKIP": 0
+  },
+  "cases": [
+    {
+      "name": "tunnelbun-build",
+      "layer": "setup",
+      "status": "PASS",
+      "seconds": 0.265,
+      "reason": "",
+      "log": "logs/tunnelbun-build.log"
+    },
+    {
+      "name": "pipkin-build",
+      "layer": "setup",
+      "status": "PASS",
+      "seconds": 0.114,
+      "reason": "",
+      "log": "logs/pipkin-build.log"
+    }
+  ],
+  "exit_code": 0
+}

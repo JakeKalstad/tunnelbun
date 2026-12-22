@@ -17,6 +17,7 @@ import time
 from urllib.parse import urlsplit
 
 import cluster_gpu as gpu
+import local_cluster_state
 
 # The official ubuntu:24.04 index used by the NVIDIA diagnostic.
 TEST_IMAGE = "docker.io/library/ubuntu@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18"
@@ -27,6 +28,38 @@ CONTEXT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
 
 class SetupError(Exception):
     pass
+
+
+class BPFCheckUnavailable(SetupError):
+    pass
+
+
+class BPFIncompatible(SetupError):
+    pass
+
+
+# A read-only terminal observation is useful briefly when procfs is root-only.
+# Never persist it, accept it from HTTP, or use it in place of a readable live value.
+BPF_PREFLIGHT_TTL_NS = 15 * 60 * 1_000_000_000
+
+
+def bpf_clock_ns():
+    # Include suspended time on laptops. A check made before sleep must
+    # not silently remain fresh for hours afterwards.
+    return time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+
+
+def valid_bpf_preflight(value, now=None):
+    if (not isinstance(value, dict) or set(value) != {"hardened", "checked_at"}
+            or type(value["hardened"]) is not bool or type(value["checked_at"]) is not int):
+        return False
+    age = (bpf_clock_ns() if now is None else now) - value["checked_at"]
+    return 0 <= age <= BPF_PREFLIGHT_TTL_NS
+
+
+def terminal_bpf_preflight():
+    """Only called by the interactive launcher, before opening the browser."""
+    return {"hardened": bpf_hardened(), "checked_at": bpf_clock_ns()}
 
 
 def run(args, *, env=None, data=None, capture=False, timeout=60, check=True):
@@ -301,7 +334,7 @@ def install_minikube(browser_approved=False):
     return str(dest)
 
 
-def bpf_hardened(allow_sudo=True):
+def bpf_hardened(allow_sudo=True, preflight=None):
     bpf = Path("/proc/sys/net/core/bpf_jit_harden")
     try:
         value = bpf.read_text().strip()
@@ -309,18 +342,76 @@ def bpf_hardened(allow_sudo=True):
         return False
     except PermissionError:
         if not allow_sudo:
-            raise SetupError("Kernel compatibility could not be checked without sudo. Use an existing GPU-capable cluster or ask your administrator.")
+            if valid_bpf_preflight(preflight):
+                return preflight["hardened"]
+            raise BPFCheckUnavailable("Kernel compatibility requires a fresh read-only terminal check. Restart with make provision-local MODE=gpu.")
         require("sudo", "sysctl")
-        print("Checking read-only kernel BPF setting with sudo.")
-        value = run(["sudo", "sysctl", "-n", "net.core.bpf_jit_harden"], capture=True).stdout.strip()
+        print("Checking read-only kernel BPF setting with sudo (no settings are changed).", flush=True)
+        try:
+            value = run(["sudo", "sysctl", "-n", "net.core.bpf_jit_harden"], capture=True).stdout.strip()
+        except SetupError:
+            raise BPFCheckUnavailable("Could not read kernel BPF setting with sudo. Check local administrator access.") from None
     except OSError:
-        raise SetupError("Could not read kernel BPF setting; run sudo sysctl net.core.bpf_jit_harden locally.") from None
+        raise BPFCheckUnavailable("Could not read kernel BPF setting; run sudo sysctl net.core.bpf_jit_harden locally.") from None
     if value not in ("0", "1", "2"):
-        raise SetupError("Unexpected kernel BPF setting; run sudo sysctl net.core.bpf_jit_harden locally.")
+        raise BPFCheckUnavailable("Unexpected kernel BPF setting; run sudo sysctl net.core.bpf_jit_harden locally.")
     return value != "0"
 
 
-def create(profile, browser_approved=False):
+class WorkspaceRepairError(SetupError):
+    pass
+
+
+def normalize_local_api(profile, config):
+    """Repair only the dedicated config, after verifying Docker mapping and TLS."""
+    local_docker()
+    if config.is_symlink() or not config.is_file() or config.stat().st_uid != os.getuid() or config.stat().st_mode & 0o077:
+        raise WorkspaceRepairError("Dedicated configuration is not a private regular file.")
+    original = config.read_bytes()
+    info = json.loads(run(["docker", "inspect", "--type=container", profile], capture=True).stdout)
+    if len(info) != 1 or info[0].get("Name") != "/"+profile or not info[0].get("State", {}).get("Running"):
+        raise WorkspaceRepairError("The selected local container is not running.")
+    node = info[0]
+    network = node["NetworkSettings"]
+    ports = network.get("Ports") or {}
+    if any(b.get("HostIp") not in ("127.0.0.1", "::1") for bindings in ports.values() for b in (bindings or [])):
+        raise WorkspaceRepairError("Workspace has non-loopback published ports.")
+    bindings = [b for b in (ports.get("8443/tcp") or []) if b.get("HostIp") == "127.0.0.1"]
+    if len(bindings) != 1 or not str(bindings[0].get("HostPort", "")).isdigit():
+        raise WorkspaceRepairError("Cannot identify a unique loopback Kubernetes API port.")
+    port = int(bindings[0]["HostPort"])
+    if not 1 <= port <= 65535:
+        raise WorkspaceRepairError("Invalid Kubernetes API port.")
+    target = f"https://127.0.0.1:{port}"
+    ips = {n.get("IPAddress") for n in (network.get("Networks") or {}).values() if n.get("IPAddress")}
+    env = dict(os.environ, KUBECONFIG=str(config))
+    old = endpoint(profile, env=env)
+    u = urlsplit(old)
+    if old != target and not (u.hostname in ips and u.port == 8443):
+        raise WorkspaceRepairError("Existing API does not match the selected local container.")
+    # Stage in the same directory so relative certificate paths remain valid.
+    with tempfile.NamedTemporaryFile(dir=config.parent, prefix=".tunnelbun-api-", delete=False) as tmp:
+        staged = Path(tmp.name)
+        tmp.write(original)
+    try:
+        stage_env = dict(env, KUBECONFIG=str(staged))
+        obj = json.loads(kubectl(profile, "config", "view", "-o", "json", env=stage_env).stdout)
+        contexts = obj.get("contexts") or []
+        if len(contexts) != 1 or contexts[0].get("name") != profile or contexts[0].get("context", {}).get("cluster") != profile or len(obj.get("clusters") or []) != 1:
+            raise WorkspaceRepairError("Dedicated configuration has unexpected contexts.")
+        kubectl(profile, "config", "set-cluster", profile, "--server="+target, env=stage_env)
+        kubectl(profile, "config", "use-context", profile, env=stage_env)
+        endpoint(profile, expected=target, env=stage_env, loopback=True)
+        kubectl(profile, "get", "nodes", "-o", "name", env=stage_env)
+        if config.is_symlink() or config.read_bytes() != original:
+            raise WorkspaceRepairError("Configuration changed during verification; retry.")
+        staged.chmod(0o600)
+        os.replace(staged, config)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
+def create(profile, browser_approved=False, bpf_preflight=None):
     if not NAME.fullmatch(profile):
         raise SetupError("Choose a new cluster name of 1–32 lowercase letters, digits or hyphens.")
     require("kubectl")
@@ -328,8 +419,19 @@ def create(profile, browser_approved=False):
     mini_home = Path(os.environ.get("MINIKUBE_HOME",str(Path.home())))
     saved = [base/"profiles"/profile for base in (Path.home()/".minikube", mini_home, mini_home/".minikube")]
     owner = config.with_suffix(".owned")
-    if config.exists() or config.is_symlink() or owner.exists() or owner.is_symlink() or any(p.exists() or p.is_symlink() for p in saved):
-        raise SetupError("A profile or dedicated kubeconfig already exists. Inspect it or choose another name; no recreation.")
+    if config.exists() or config.is_symlink() or owner.exists() or owner.is_symlink():
+        try:
+            local_docker()
+            local_cluster_state.private_artifacts(config, os.getuid())
+            if not local_cluster_state.absent(profile, Path.home(), lambda *args: run(list(args), capture=True, check=False), mini_home):
+                raise SetupError("An existing cluster must be preserved; use Repair workspace connection.")
+            config.unlink(missing_ok=True)
+            owner.unlink(missing_ok=True)
+            print("Removed orphaned dedicated GPU configuration.")
+        except (RuntimeError, OSError) as exc:
+            raise SetupError(str(exc)) from exc
+    if any(p.exists() or p.is_symlink() for p in saved):
+        raise SetupError("A saved profile already exists; no recreation.")
     print("Checking local Docker and existing cluster names.")
     local_docker()
     names = run(["docker","ps","-a","--format","{{.Names}}"],capture=True).stdout.splitlines()
@@ -337,8 +439,8 @@ def create(profile, browser_approved=False):
         raise SetupError("A Docker container with this profile name already exists. Choose another name.")
     # Do not weaken host BPF settings for development convenience.
     print("Checking kernel BPF compatibility (read-only).")
-    if (bpf_hardened(allow_sudo=False) if browser_approved else bpf_hardened()):
-        raise SetupError("Minikube's NVIDIA Docker workflow requires bpf_jit_harden=0. Tunnelbun will not lower a host hardening setting. Use an existing GPU-capable native cluster instead.")
+    if (bpf_hardened(allow_sudo=False, preflight=bpf_preflight) if browser_approved else bpf_hardened()):
+        raise BPFIncompatible("Minikube's NVIDIA Docker workflow requires bpf_jit_harden=0. Tunnelbun will not lower a host hardening setting. Use an existing GPU-capable native cluster instead.")
     print("Preparing NVIDIA container access.")
     if browser_approved:
         prepare_host(check_only=True)
@@ -374,6 +476,8 @@ def create(profile, browser_approved=False):
     cpus = min(4, max(2,(os.cpu_count() or 2)//2))
     if not browser_approved:
         confirm(f"Create a new local Minikube GPU cluster '{profile}' ({cpus} CPUs, {memory} MiB RAM), with Calico NetworkPolicy support and loopback API. Existing Kind/Minikube clusters and their kubeconfigs are kept.", "CREATE GPU CLUSTER")
+    if browser_approved and bpf_hardened(allow_sudo=False, preflight=bpf_preflight):
+        raise BPFIncompatible("Kernel BPF hardening is enabled; no workspace has been created.")
     config.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
     fd = os.open(config,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
     with os.fdopen(fd,"w") as out:
@@ -382,10 +486,6 @@ def create(profile, browser_approved=False):
     run([mini,"start","--profile",profile,"--driver=docker","--container-runtime=docker","--gpus=all",
          "--listen-address=127.0.0.1","--keep-context","--cni=calico",f"--memory={memory}mb",f"--cpus={cpus}",
          "--interactive=false"],env=env,timeout=1200)
-    endpoint(profile,env=env,loopback=True)
-    ports = json.loads(run(["docker","inspect","--format","{{json .NetworkSettings.Ports}}",profile],capture=True).stdout)
-    if any(b.get("HostIp") not in ("127.0.0.1","::1") for bindings in (ports or {}).values() if bindings for b in bindings):
-        raise SetupError("Unexpected non-loopback published port. Inspect the new development cluster before connecting.")
     # Record only a cluster actually created by this workflow. A recovered
     # kubeconfig does not establish ownership and must never authorize deletion.
     container_id = run(["docker", "inspect", "--format", "{{.Id}}", profile], capture=True).stdout.strip()
@@ -396,6 +496,13 @@ def create(profile, browser_approved=False):
         out.write(container_id+"\n")
         out.flush()
         os.fsync(out.fileno())
+    try:
+        normalize_local_api(profile, config)
+    except (SetupError, OSError, ValueError, KeyError, TypeError) as exc:
+        raise WorkspaceRepairError("Workspace created but private API verification failed. Repair the existing connection.") from exc
+    ports = json.loads(run(["docker","inspect","--format","{{json .NetworkSettings.Ports}}",profile],capture=True).stdout)
+    if any(b.get("HostIp") not in ("127.0.0.1","::1") for bindings in (ports or {}).values() if bindings for b in bindings):
+        raise SetupError("Unexpected non-loopback published port. Inspect the new development cluster before connecting.")
     # The NVIDIA driver addon usually enables the plugin automatically. Give
     # registration time, then explicitly enable the bundled plugin if needed.
     for phase in range(2):
@@ -423,7 +530,14 @@ def recover_local(browser_approved=False):
     profile = "tunnelbun-gpu"
     config = Path.home()/".kube"/("tunnelbun-"+profile+".config")
     if config.exists() or config.is_symlink():
-        raise SetupError("A connection file already exists. It was not replaced.")
+        if not browser_approved:
+            confirm("Verify and repair the dedicated local API configuration without changing the cluster.", "RECOVER WORKSPACE")
+        normalize_local_api(profile, config)
+        status = cluster_status(profile, dict(os.environ, KUBECONFIG=str(config)))
+        print_cluster(status)
+        if not status["ready"]:
+            raise SetupError("API repaired but GPU is not ready.")
+        return
     endpoint(profile, loopback=True)
     if not cluster_status(profile)["ready"]:
         raise SetupError("The existing workspace is not ready. No configuration was changed.")

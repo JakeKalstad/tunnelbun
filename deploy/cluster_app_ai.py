@@ -4,7 +4,9 @@ import re
 NAME = re.compile(r"^[a-z][a-z0-9-]{0,30}[a-z0-9]$|^[a-z]$")
 PIPKIN_DIGEST = re.compile(r"^ghcr\.io/jakekalstad/pipkin@sha256:[a-f0-9]{64}$")
 TOKEN = re.compile(r"^[A-Za-z0-9_-]{43}$")
-JOBS = ("tunnelbun-ai-gpu-check", "tunnelbun-model-stage", "tunnelbun-zdr-session")
+JOBS = ("tunnelbun-ai-gpu-check", "tunnelbun-model-stage", "tunnelbun-zdr-session", "tunnelbun-ai-gpu-recheck")
+RECHECK = JOBS[3]
+SESSION = JOBS[2]
 DEPLOYS = ("tunnelbun-model", "tunnelbun-pipkin")
 
 
@@ -33,8 +35,13 @@ def get(api, endpoint):
         raise
 
 
+def complete(job):
+    return any(x.get("type") == "Complete" and x.get("status") == "True"
+               for x in job.get("status", {}).get("conditions", []))
+
+
 def failed(job):
-    return any(x.get("type") == "Failed" and x.get("status") == "True"
+    return bool(job.get("metadata", {}).get("deletionTimestamp")) or any(x.get("type") in ("Failed", "FailureTarget") and x.get("status") == "True"
                for x in job.get("status", {}).get("conditions", []))
 
 
@@ -52,20 +59,31 @@ def status(api, ns):
     # Fixed phase/mode, namespace, and optional official image digest only.
     result = {"namespace": ns, "phase": "unavailable", "mode": ""}
     try:
-        for name, phase in zip(JOBS, ("gpu", "download", "starting")):
-            job = get(api, path(ns, "jobs", name))
+        completed_phase = None
+        for name, phase in ((SESSION, "starting"), (JOBS[1], "download"), (RECHECK, "gpu"), (JOBS[0], "gpu")):
+            try:
+                job = get(api, path(ns, "jobs", name))
+            except Exception as e:
+                if name == RECHECK and getattr(e, "status", None) == 403:
+                    # Older workspace roles predate this optional Job.
+                    continue
+                raise
             if job is not None:
+                if name != SESSION and complete(job) and not failed(job):
+                    if completed_phase is None:
+                        completed_phase = "gpu_complete" if name in (JOBS[0], RECHECK) else "download_complete"
+                    continue
                 result["phase"] = "failed" if failed(job) else phase
-                if name == JOBS[-1]:
+                if name == SESSION:
                     result["mode"] = "zdr"
                     image = pipkin_image(job)
                     if image:
                         result["pipkin_image"] = image
-                    if result["phase"] != "failed" and job.get("status", {}).get("ready", 0) >= 1:
+                    if result["phase"] != "failed" and not complete(job) and job.get("status", {}).get("ready", 0) >= 1:
                         result["phase"] = "ready"
                 return result
         deployments = [get(api, path(ns, "deployments", name)) for name in DEPLOYS]
-        result["phase"] = "empty"
+        result["phase"] = completed_phase or "empty"
         if any(d is not None for d in deployments):
             result["mode"] = "standard"
             if deployments[1] is not None:
@@ -73,7 +91,9 @@ def status(api, ns):
                 if image:
                     result["pipkin_image"] = image
             result["phase"] = "starting"
-            if all(d is not None and d.get("spec", {}).get("replicas") == 0 for d in deployments):
+            if any(d is not None and d.get("status", {}).get("observedGeneration") == d.get("metadata", {}).get("generation") and any(c.get("type") == "Progressing" and c.get("status") == "False" and c.get("reason") == "ProgressDeadlineExceeded" for c in d.get("status", {}).get("conditions", [])) for d in deployments):
+                result["phase"] = "failed"
+            elif all(d is not None and d.get("spec", {}).get("replicas") == 0 for d in deployments):
                 result["phase"] = "paused"
             elif all(d is not None and d.get("spec", {}).get("replicas") == 1
                      and d.get("status", {}).get("readyReplicas") == 1
@@ -86,6 +106,7 @@ def status(api, ns):
     except Exception as e:
         # Kubernetes API failures are intentionally collapsed; no raw error or content.
         if getattr(e, "status", None) is not None:
+            result["phase"] = "permission_denied" if e.status == 403 else "unavailable"
             return result
         raise
 

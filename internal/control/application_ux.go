@@ -14,6 +14,7 @@ import (
 )
 
 type appDiagnostic struct {
+	ClusterUID          string `json:"cluster_uid,omitempty"`
 	Context             string `json:"context"`
 	Endpoint            string `json:"endpoint"`
 	Code                string `json:"code"`
@@ -53,6 +54,9 @@ var appDiagnostics = map[string]string{
 
 func (d appDiagnostic) Message() string { return appDiagnostics[d.Code] }
 func validDiagnostic(d appDiagnostic) bool {
+	if d.ClusterUID != "" && !regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`).MatchString(d.ClusterUID) {
+		return false
+	}
 	if !appClean(d.Context, 200) || !appClean(d.Endpoint, 512) || d.Expiry < 0 || d.Expiry > 4102444800 {
 		return false
 	}

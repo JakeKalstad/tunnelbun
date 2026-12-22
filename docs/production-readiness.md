@@ -1,6 +1,6 @@
 # Production readiness — 0.23.0-rc.5
 
-> **Current persistence status:** schema 4 relational SQLite/PostgreSQL is now the sole controller storage architecture. Legacy persistence descriptions below are historical; use [current database operations](dual-database.md) for setup and verification gates. No legacy migration is planned.
+> **Current persistence status:** schema 5 relational SQLite/PostgreSQL is now the sole controller storage architecture. Legacy persistence descriptions below are historical; use [current database operations](dual-database.md) for setup and verification gates. No legacy migration is planned.
 
 The earlier findings below are historical; the RC5 status at the end supersedes earlier storage and signing-key statements.
 

@@ -248,7 +248,7 @@ Upgrade preserves supported relational state and credentials; brief downtime is 
 
 ## Release status
 
-V23 RC5 is a staging release candidate, not approved for production. Fresh relational SQLite schema 4 is the default; PostgreSQL is selectable. Legacy JSON, snapshot databases and unencrypted relational development state are unsupported. See [persistence](docs/dual-database.md), [production readiness](docs/production-readiness.md) and [RC5 operations](docs/operations-rc5.md). Live interoperability, recovery drills and independent security review remain release gates.
+V23 RC5 is a staging release candidate, not approved for production. Fresh relational SQLite schema 5 is the default; PostgreSQL is selectable. Legacy JSON, snapshot databases and unencrypted relational development state are unsupported. See [persistence](docs/dual-database.md), [production readiness](docs/production-readiness.md) and [RC5 operations](docs/operations-rc5.md). Live interoperability, recovery drills and independent security review remain release gates.
 
 For building, testing and contributing, see [DEVELOPMENT.md](DEVELOPMENT.md).
 

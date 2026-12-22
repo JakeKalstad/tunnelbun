@@ -30,7 +30,7 @@
     <h3>2. Verify DNS on the gateway</h3>
     <p>These commands test the actual overlay listeners. Expect <code>127.0.0.1</code> for the local health A record,
         a normal answer for example.org and NXDOMAIN for the built-in block test.</p>
-    <pre>{{.Verify}}</pre>
+    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.Verify}}</textarea>
     <details{{if not .Verified}} open{{end}}>
         <summary>If DNS still does not respond</summary>
         <p>Check the refresh and resolver journals, and look for another process binding the overlay interfaces on port 53.
@@ -38,7 +38,7 @@
             port 53 on the public network. If a separate host firewall is blocking traffic, allow DNS only from authorised
             WireGuard clients to the overlay resolver. If both direct health queries succeed but the dashboard fails, upgrade
             the gateway agent and wait for a new health report.</p>
-        <pre>{{.Diagnostics}}</pre>
+        <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.Diagnostics}}</textarea>
     </details>
     <h3>3. Verify a connected client</h3>
     <p>Wait for the next agent health report (normally within 15 seconds), then refresh readiness.

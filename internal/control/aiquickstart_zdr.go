@@ -12,10 +12,16 @@ func clusterZDRPlan(v aiView, memory, length int, prefix string) string {
 	stage := clusterStagePlan(v, prefix)
 	// Demand a dedicated namespace before creating any resources. Existing
 	// NetworkPolicies can widen allow rules (Kubernetes policies are additive).
-	stage = strings.Replace(stage, "# Stage public model files", `# Refuse existing workloads or policies in this dedicated namespace.
+	if !v.Provision {
+		stage = strings.Replace(stage, "# Stage public model files", `# Refuse existing workloads or policies in this dedicated namespace.
 existing=$(kubectl --context "$ctx" -n "$ns" get pods,deployments,statefulsets,daemonsets,jobs,cronjobs,networkpolicies,services --ignore-not-found -o name)
 test -z "$existing" || { echo 'ZDR requires an otherwise empty dedicated namespace.' >&2; exit 1; }
 # Stage public model files`, 1)
+	}
+	cleanupGPU := ""
+	if v.Provision {
+		cleanupGPU = " tunnelbun-ai-gpu-check"
+	}
 	modelDir := v.Name + "-" + v.Revision[:12]
 	return stage + fmt.Sprintf(`echo "[4/5] Starting isolated ZDR session"
 # All model staging is finished. No request has been accepted yet.
@@ -107,10 +113,7 @@ spec:
           # No request payloads to container logs, no network or persistent cache.
           exec vllm serve /models/%s --served-model-name %s --host 127.0.0.1 --port 8000 --max-model-len %d --load-format safetensors --disable-log-requests --disable-log-stats --disable-uvicorn-access-log --no-enable-prefix-caching >/dev/null 2>&1
         env:
-        - {name: HOME, value: "/tmp"}
-        - {name: TMPDIR, value: "/tmp"}
-        - {name: XDG_CACHE_HOME, value: "/tmp/cache"}
-        - {name: HF_HUB_OFFLINE, value: "1"}
+`+aiInferenceEnv+`        - {name: HF_HUB_OFFLINE, value: "1"}
         - {name: HF_HUB_DISABLE_TELEMETRY, value: "1"}
         - {name: VLLM_NO_USAGE_STATS, value: "1"}
         - {name: VLLM_DO_NOT_TRACK, value: "1"}
@@ -181,7 +184,7 @@ spec:
 TUNNELBUN_ZDR
 owned_job=1
 stage_active || { echo 'Cancellation detected during session creation.' >&2; exit 1; }
-kubectl --context "$ctx" -n "$ns" delete job tunnelbun-model-stage --cascade=foreground --wait=true --timeout=90s
+kubectl --context "$ctx" -n "$ns" delete job tunnelbun-model-stage%s --ignore-not-found --cascade=foreground --wait=true --timeout=90s
 pod=''
 for i in $(seq 1 60); do
   pod=$(kubectl --context "$ctx" -n "$ns" get pods -l job-name=tunnelbun-zdr-session -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
@@ -189,9 +192,9 @@ for i in $(seq 1 60); do
   sleep 1
 done
 test -n "$pod" || { echo 'ZDR Pod did not appear.' >&2; exit 1; }
-kubectl --context "$ctx" -n "$ns" wait --for=condition=Ready "pod/$pod" --timeout=15m
+python3 deploy/ai-pod-ready.py "$ctx" "$ns" "$pod" 900
 echo '[5/5] Local session ready. CNI enforcement, node retention and inference require live verification.'
 kubectl --context "$ctx" -n "$ns" port-forward --address 127.0.0.1 "pod/$pod" 8787:8787
 )
-`, v.Image, modelDir, v.Model, length, memory, v.PipkinImage, v.Model, v.PVC)
+`, v.Image, modelDir, v.Model, length, memory, v.PipkinImage, v.Model, v.PVC, cleanupGPU)
 }

@@ -1,0 +1,22 @@
+test_http_submit_review_and_copy (__main__.PipkinEndToEnd.test_http_submit_review_and_copy) ... ok
+test_mcp_dummy_client_submit_and_review (__main__.PipkinEndToEnd.test_mcp_dummy_client_submit_and_review) ... ok
+test_snippet_uses_project_environment_and_archive_provider (__main__.PipkinEndToEnd.test_snippet_uses_project_environment_and_archive_provider) ... ok
+test_terminal_advertises_agentic_shortcut (__main__.PipkinEndToEnd.test_terminal_advertises_agentic_shortcut) ... ok
+test_terminal_edits_csv_in_grid (__main__.PipkinEndToEnd.test_terminal_edits_csv_in_grid) ... ok
+test_terminal_edits_standard_instructions (__main__.PipkinEndToEnd.test_terminal_edits_standard_instructions) ... ok
+test_terminal_edits_text_from_preview (__main__.PipkinEndToEnd.test_terminal_edits_text_from_preview) ... ok
+test_terminal_edits_xlsx_in_grid (__main__.PipkinEndToEnd.test_terminal_edits_xlsx_in_grid) ... ok
+test_terminal_free_prompt (__main__.PipkinEndToEnd.test_terminal_free_prompt) ... ok
+test_terminal_git_history_and_hidden_files (__main__.PipkinEndToEnd.test_terminal_git_history_and_hidden_files) ... ok
+test_terminal_mkdocs_export (__main__.PipkinEndToEnd.test_terminal_mkdocs_export) ... ok
+test_terminal_opens_output_folder (__main__.PipkinEndToEnd.test_terminal_opens_output_folder) ... ok
+test_terminal_previews_file_without_selecting_it (__main__.PipkinEndToEnd.test_terminal_previews_file_without_selecting_it) ... ok
+test_terminal_reports_unchanged_and_missing_trace_url (__main__.PipkinEndToEnd.test_terminal_reports_unchanged_and_missing_trace_url) ... ok
+test_terminal_select_one (__main__.PipkinEndToEnd.test_terminal_select_one) ... ok
+test_terminal_select_submit_review_and_copy (__main__.PipkinEndToEnd.test_terminal_select_submit_review_and_copy) ... ok
+test_terminal_switches_provider_and_cancels_prompt (__main__.PipkinEndToEnd.test_terminal_switches_provider_and_cancels_prompt) ... ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 12.186s
+
+OK

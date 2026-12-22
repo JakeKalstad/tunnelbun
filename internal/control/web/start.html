@@ -107,13 +107,13 @@
                 <h2>Enable browsing protection on the gateway</h2>
                 {{if .LocalCommands}}
                 <p>On <strong>{{.GatewayName}}</strong>, run the following after upgrading to the current agent. This applies the resolver to the gateway's system DNS and retains the local preference after a reboot.</p>
-                <pre>sudo tunnelbunctl check-gateway -id {{.GatewayID}} &amp;&amp; sudo tunnelbunctl dns-local -persist
+                <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">sudo tunnelbunctl check-gateway -id {{.GatewayID}} &amp;&amp; sudo tunnelbunctl dns-local -persist
 resolvectl status
-dig tunnelbun-block-test.invalid</pre>
+dig tunnelbun-block-test.invalid</textarea>
                 <p>Expect the gateway's overlay DNS addresses and the routing domain <code>~.</code> on the Tunnelbun interface. The test domain should return no address. Browser Secure DNS and applications using their own encrypted DNS may bypass this setting.</p>
                 <details>
                     <summary>Turn off local browsing protection</summary>
-                    <pre>sudo tunnelbunctl dns-local -off</pre>
+                    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">sudo tunnelbunctl dns-local -off</textarea>
                     <p>This removes the saved local preference and restores ordinary per-link DNS routing. It does not turn off DNS for other devices.</p>
                 </details>
                 <a class="button quiet" href="/dns?network={{.Selected.ID}}">Open DNS activity</a>

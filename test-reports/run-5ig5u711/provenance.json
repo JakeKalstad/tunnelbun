@@ -1,0 +1,13 @@
+{
+  "started_utc": "2026-12-22T14:32:09.481949+00:00",
+  "profile": "browser",
+  "tunnelbun_source": "/home/jake/dev/tunnelbun",
+  "pipkin_source": "/home/jake/dev/pipkin",
+  "executables": {
+    "tunnelbun-build": {
+      "path": "/home/jake/dev/tunnelbun/bin/tunnelbun",
+      "sha256": "e39761305248c3f7b8148fe992d9cbdef872064e512eb6a7c022771201f17a28",
+      "prebuilt": false
+    }
+  }
+}

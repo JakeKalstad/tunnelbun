@@ -101,6 +101,7 @@ class GuidedSetupTests(unittest.TestCase):
                 self.assertEqual(api.calls[0][2], {'phase':'authorize','status':'running'})
             with patch.object(apps, 'resolve_config', return_value=None), \
                     patch.object(apps.subprocess, 'run', side_effect=contexts), \
+                    patch.object(apps, 'record_cluster_uid'), \
                     patch.object(apps, 'cluster_details', return_value=('https://127.0.0.1:6443','LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0t')), \
                     patch.object(apps, 'available_namespace', return_value='tb-apps-2'), \
                     patch.object(apps, 'namespace_available', return_value=True), \
@@ -138,6 +139,7 @@ class GuidedSetupTests(unittest.TestCase):
                 self.assertEqual(api.calls[0][2], {'phase':'authorize','status':'running'})
             with patch.object(apps, 'resolve_config', return_value=None), \
                     patch.object(apps.subprocess, 'run', side_effect=contexts), \
+                    patch.object(apps, 'record_cluster_uid'), \
                     patch.object(apps, 'cluster_details', return_value=('https://127.0.0.1:6443','LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0t')), \
                     patch.object(apps, 'available_namespace', return_value='tb-apps-2'), \
                     patch.object(apps, 'namespace_available', return_value=True), \

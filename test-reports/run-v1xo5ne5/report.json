@@ -1,0 +1,164 @@
+{
+  "profile": "standard",
+  "summary": {
+    "PASS": 7,
+    "FAIL": 0,
+    "BLOCKED": 0,
+    "SKIP": 12
+  },
+  "cases": [
+    {
+      "name": "tunnelbun-build",
+      "layer": "setup",
+      "status": "PASS",
+      "seconds": 1.918,
+      "reason": "",
+      "log": "logs/tunnelbun-build.log"
+    },
+    {
+      "name": "pipkin-build",
+      "layer": "setup",
+      "status": "SKIP",
+      "seconds": 0,
+      "reason": "not selected",
+      "log": ""
+    },
+    {
+      "name": "controller-api-mcp",
+      "layer": "real-process",
+      "status": "PASS",
+      "seconds": 1.417,
+      "reason": "",
+      "log": "logs/controller-api-mcp.log"
+    },
+    {
+      "name": "controller-identity",
+      "layer": "real-process",
+      "status": "PASS",
+      "seconds": 1.517,
+      "reason": "",
+      "log": "logs/controller-identity.log"
+    },
+    {
+      "name": "controller-restart",
+      "layer": "real-process",
+      "status": "PASS",
+      "seconds": 1.266,
+      "reason": "",
+      "log": "logs/controller-restart.log"
+    },
+    {
+      "name": "controller-go",
+      "layer": "component",
+      "status": "PASS",
+      "seconds": 21.814,
+      "reason": "",
+      "log": "logs/controller-go.log"
+    },
+    {
+      "name": "controller-python",
+      "layer": "component",
+      "status": "PASS",
+      "seconds": 9.934,
+      "reason": "",
+      "log": "logs/controller-python.log"
+    },
+    {
+      "name": "rtc-client",
+      "layer": "component",
+      "status": "PASS",
+      "seconds": 0.465,
+      "reason": "",
+      "log": "logs/rtc-client.log"
+    },
+    {
+      "name": "pipkin-go",
+      "layer": "component",
+      "status": "SKIP",
+      "seconds": 0,
+      "reason": "not selected",
+      "log": ""
+    },
+    {
+      "name": "pipkin-cli-mcp",
+      "layer": "real-process",
+      "status": "SKIP",
+      "seconds": 0,
+      "reason": "not selected",
+      "log": ""
+    },
+    {
+      "name": "pipkin-workspace",
+      "layer": "real-process",
+      "status": "SKIP",
+      "seconds": 0,
+      "reason": "not selected",
+      "log": ""
+    },
+    {
+      "name": "pipkin-model-quickstart",
+      "layer": "fixture-provider",
+      "status": "SKIP",
+      "seconds": 0,
+      "reason": "not selected",
+      "log": ""
+    },
+    {
+      "name": "pipkin-model-lab",
+      "layer": "component",
+      "status": "SKIP",
+      "seconds": 0,
+      "reason": "not selected",
+      "log": ""
+    },
+    {
+      "name": "controller-browser",
+      "layer": "browser",
+      "status": "SKIP",
+      "seconds": 0,
+      "reason": "enable --profile browser",
+      "log": ""
+    },
+    {
+      "name": "provisioning-browser",
+      "layer": "browser-fixture",
+      "status": "SKIP",
+      "seconds": 0,
+      "reason": "enable --profile browser",
+      "log": ""
+    },
+    {
+      "name": "pipkin-browser",
+      "layer": "browser",
+      "status": "SKIP",
+      "seconds": 0,
+      "reason": "not selected",
+      "log": ""
+    },
+    {
+      "name": "pipkin-browser-workspace",
+      "layer": "browser",
+      "status": "SKIP",
+      "seconds": 0,
+      "reason": "not selected",
+      "log": ""
+    },
+    {
+      "name": "pipkin-native-zdr",
+      "layer": "native-kernel",
+      "status": "SKIP",
+      "seconds": 0,
+      "reason": "not selected",
+      "log": ""
+    },
+    {
+      "name": "kubernetes-persistence",
+      "layer": "live-kubernetes",
+      "status": "SKIP",
+      "seconds": 0,
+      "reason": "not selected",
+      "log": ""
+    }
+  ],
+  "exit_code": 0
+}

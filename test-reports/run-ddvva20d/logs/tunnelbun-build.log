@@ -1,0 +1,4 @@
+mkdir -p bin
+CGO_ENABLED=1 go build -buildvcs=false -trimpath -ldflags "-X tunnelbun/internal/buildinfo.Revision=a3a57f56b5d96656" -o bin/tunnelbun ./cmd/tunnelbun
+mkdir -p bin
+CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags "-X tunnelbun/internal/buildinfo.Revision=a3a57f56b5d96656" -o bin/tunnelbunctl ./cmd/tunnelbunctl

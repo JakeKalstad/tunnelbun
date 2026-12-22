@@ -10,12 +10,14 @@ p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--base', default='http://127.0.0.1:18765')
 p.add_argument('--password', required=True,
                help='Path to disposable bootstrap password file')
-p.add_argument('--chromium', default='/usr/bin/chromium')
+p.add_argument('--chromium', default=None)
 p.add_argument('--screenshots', type=Path)
 a = p.parse_args()
 with sync_playwright() as pw:
-    browser = pw.chromium.launch(
-        executable_path=a.chromium, args=['--no-sandbox'])
+    launch = {'args': ['--no-sandbox'], 'headless': True}
+    if a.chromium:
+        launch['executable_path'] = a.chromium
+    browser = pw.chromium.launch(**launch)
     context = browser.new_context(java_script_enabled=False, viewport={
                                   'width': 1440, 'height': 1000}, color_scheme='light')
     page = context.new_page()

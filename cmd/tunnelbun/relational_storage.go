@@ -258,6 +258,9 @@ func openRelationalStorage(cfg databaseConfig, state, caDir, username, bootstrap
 			return nil, fmt.Errorf("relational bootstrap failed: %w", err)
 		}
 	}
+	if err = relational.UpgradeAutomationSchema(ctx, db, dialect, m.Instance); err != nil {
+		return nil, err
+	}
 	if err = relational.CheckVersion(ctx, db); err != nil {
 		return nil, err
 	}

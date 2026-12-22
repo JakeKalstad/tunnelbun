@@ -217,7 +217,7 @@ func (s *Server) activate(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login?request="+url.QueryEscape(dest), 303)
 		return
 	}
-	v := connectView{Layout: s.layout(r, "Activate a device", "activate")}
+	v := connectView{Layout: s.layout(r, "Activate a device", "activate"), Issuer: s.idp.Issuer}
 	if r.Method == "GET" {
 		if code := r.URL.Query().Get("code"); identity.ValidDeviceCode(code) {
 			v.Code = code

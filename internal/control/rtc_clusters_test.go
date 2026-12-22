@@ -100,7 +100,7 @@ func TestRTCAndClusterAccess(t *testing.T) {
 	if w = req("GET", "/clusters", "", "", alice); w.Code != 403 {
 		t.Fatal("clusters access", w.Code)
 	}
-	if w = req("GET", "/clusters", "", "", admin); w.Code != 200 || strings.Contains(w.Body.String(), "<script") {
+	if w = req("GET", "/clusters", "", "", admin); w.Code != 200 || unexpectedScript(w.Body.String()) {
 		t.Fatal("clusters render", w.Code)
 	}
 	w = req("GET", "/clusters?host=local&step=configure", "", "", admin)

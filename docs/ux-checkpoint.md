@@ -5,7 +5,7 @@ For the current guided local assistant, authenticated setup progress and retry b
 ## Using the updated workflows
 
 - Start from **Guided setup** and select the task. Private AI and local Kubernetes do not require a new VPN network.
-- Use **Compute & applications** for Kubernetes, application management, Private AI and agents.
+- Use **Compute & Apps** for Kubernetes, application management, Private AI and agents.
 - For a new GPU development cluster, choose **Kubernetes → GPU setup → Register and prepare GPU cluster**. Register once and run the generated command as the local management user.
 - For an existing cluster, register once in **Applications** or **Private AI**. Run the generated connector-specific command. Select the discovered context, review the suggested unused namespace, verify the controller CA and enter the token at the hidden prompt.
 - For a newly generated k3d cluster, export the private kubeconfig printed by its script before running the dashboard command.

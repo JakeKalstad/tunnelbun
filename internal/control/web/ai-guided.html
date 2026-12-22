@@ -8,6 +8,8 @@
     </div>
     <div class="actions">
         {{if .ManageOnly}}<a class="button" href="/quickstart-ai?guided=1&amp;connector={{.Connector}}">New workspace</a>{{else}}<a class="button quiet" href="/quickstart-ai?guided=1&amp;mode=manage&amp;connector={{.Connector}}">Manage workspaces{{if .Watches}} ({{len .Watches}}){{end}}</a>{{end}}
+        <a href="/clusters">Kubernetes clusters</a>
+        <a href="/applications#ai-inventory">All AI applications</a>
         <a href="/privacy">Data retention</a>
     </div>
 </div>
@@ -110,7 +112,7 @@
             {{template "csrf" $}}
             <input type="hidden" name="connector" value="{{.Connector}}">
             <input type="hidden" name="namespace" value="{{.Namespace}}">
-            <button class="quiet" name="action" value="forget">Stop tracking (does not stop workload)</button>
+            <label>To stop tracking, type {{.Namespace}}<input name="confirm_forget" autocomplete="off" placeholder="{{.Namespace}}"></label><button class="quiet" name="action" value="forget">Stop tracking (does not stop workload)</button>
         </form>
     </article>
     {{end}}
@@ -184,7 +186,7 @@
             <legend>Data retention</legend>
             <label><input type="radio" name="retention" value="zdr" {{if eq .Retention "zdr"}}checked{{end}}> Zero data retention (recommended)</label>
             <p>Temporary isolated session with local-only access, memory-backed application state and an eight-hour maximum. Admitted hardware and runtime controls are required. Downloaded model weights remain on disk.</p>
-            {{if not .ZDR}}<label><input type="radio" name="retention" value="standard" {{if eq .Retention "standard"}}checked{{end}}> Standard — long-running workspace; data may be retained and pod replacement can discard local workspace files</label>{{end}}
+            {{if not .ZDR}}<label><input type="radio" name="retention" value="standard" {{if eq .Retention "standard"}}checked{{end}}> Standard — persistent 5 GiB Pipkin workspace, retained across pod replacement; model storage is separate</label>{{end}}
         </fieldset>
         <div class="ai-release">
             <div class="heading">
@@ -266,14 +268,14 @@
     </form>
     {{else}}
     <h3>Launch from your management machine</h3>
-    <p>Run this block on the trusted Kubernetes management machine using the kubeconfig from cluster setup (export KUBECONFIG to its path if you used a dedicated file). The API endpoint is verified before any changes. It reports actual progress in the terminal and stops on errors. It also installs a named-resource Role for this connector, allowing only AI status and stop/resume operations in the new namespace. GPU capacity, default storage, CNI isolation and node retention must be suitable; no public listener or cluster-admin connector permission is added.</p>
+    <p>Run this block on the trusted Kubernetes management machine from your Tunnelbun checkout. The command automatically selects the saved kubeconfig for this registration. The API endpoint is verified before any changes. It reports actual progress in the terminal and stops on errors. It also installs a named-resource Role for this connector, allowing only AI status and stop/resume operations in the new namespace. GPU capacity, default storage, CNI isolation and node retention must be suitable; no public listener or cluster-admin connector permission is added.</p>
     <form method="post" action="/quickstart-ai/watch" target="_blank">
         {{template "csrf" .}}
         <input type="hidden" name="connector" value="{{.Connector}}">
         <input type="hidden" name="namespace" value="{{.Name}}">
         <button class="quiet" name="action" value="watch">Track live deployment status / open workspace</button>
     </form>
-    <pre class="ai-launch-command" tabindex="0">{{.Script}}</pre>
+    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.Script}}</textarea>
     <p>When the terminal reports readiness, open <a href="http://127.0.0.1:8787">Pipkin on this machine</a>. Keep the port-forward running. {{if eq .Retention "zdr"}}Closing the original session stops and retires the temporary Job; model files remain.{{end}}</p>
     {{end}}
 </section>
@@ -300,21 +302,32 @@
             <h3>{{.Namespace}}</h3>
             {{if .Fresh}}<span class="status-pill {{if eq .Status.Phase "ready"}}good{{else if eq .Status.Phase "failed"}}danger{{else}}warn{{end}}">{{.Status.Phase}}</span>{{else}}<span class="status-pill warn">Waiting for report</span>{{end}}
             <p>{{.Message}}</p>
+            {{if and .Fresh (eq .Status.Phase "ready") (eq .Status.Mode "zdr")}}<p>Session containers are ready. A serving Job remains running rather than completing.</p><a class="button quiet" href="http://127.0.0.1:8787/" target="_blank" rel="noopener noreferrer">Open local Pipkin</a><p class="muted">Requires the active local port-forward on this computer.</p>{{end}}
             {{if and .Fresh .Status.PipkinImage}}<details><summary>Deployed Pipkin image</summary><p><code>{{.Status.PipkinImage}}</code></p></details>{{end}}
             {{if .Fresh}}<p class="muted">Last checked {{.Seen.Format "2006-01-02 15:04 UTC"}}</p>{{end}}
-            <a class="button quiet" href="/quickstart-ai?guided=1&amp;connector={{$.Connector}}&amp;manage={{.Namespace}}#lifecycle">Manage workspace</a>
-            {{if and .Fresh .Status.PipkinImage (eq .Status.Phase "ready")}}
-            <a href="/quickstart-ai?guided=1&amp;connector={{$.Connector}}&amp;manage={{.Namespace}}&amp;versions=1#ai-releases">Check Pipkin versions</a>
+            {{if .RecoveryCommand}}
+            <details open>
+                <summary>Continue deployment in this workspace</summary>
+                <p>If the launcher has exited, run this command from your Tunnelbun checkout. It uses the saved model, image digests and storage; a running or completed download is reused. Leave an active launcher running.</p>
+                <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable recovery command" rows="5">{{.RecoveryCommand}}</textarea>
+            </details>
+            {{else if and .Fresh (eq .Status.Phase "gpu_complete")}}
+            <p>GPU verification passed. The original launcher should continue to model download. If it has exited, check that the saved plan and connector still match.</p>
+            {{else if and .Fresh (eq .Status.Phase "download_complete")}}
+            <p>Model files are staged. Keep the original launcher running until inference starts.</p>
             {{end}}
+            {{if ne $.LifecycleNS .Namespace}}<a class="button quiet" href="/quickstart-ai?guided=1&amp;connector={{$.Connector}}&amp;manage={{.Namespace}}#lifecycle">{{if eq .Status.Phase "ready"}}Manage workspace{{else}}View progress{{end}}</a>{{end}}
+
             <form method="post" action="/quickstart-ai/watch" class="actions">
                 {{template "csrf" $}}
                 <input type="hidden" name="connector" value="{{$.Connector}}">
                 <input type="hidden" name="namespace" value="{{.Namespace}}">
-                {{if and .Fresh (not $.AIBusy) (ne .Status.Phase "unavailable") (ne .Status.Phase "empty")}}
+                {{if and .Fresh (not $.AIBusy) (ne .Status.Phase "unavailable") (ne .Status.Phase "permission_denied") (ne .Status.Phase "empty")}}
                     {{if and (eq .Status.Phase "paused") (eq .Status.Mode "standard") (not $.ZDR)}}<button name="action" value="resume">Resume</button>{{else}}<button class="quiet" name="action" value="stop">Stop / retire session</button>{{end}}
                 {{end}}
-                {{if not $.AIBusy}}<button class="quiet" name="action" value="forget">Stop tracking</button>{{end}}
+                {{if not $.AIBusy}}<label>To stop tracking, type {{.Namespace}}<input name="confirm_forget" autocomplete="off" placeholder="{{.Namespace}}"></label><button class="quiet" name="action" value="forget">Stop tracking only (does not delete)</button>{{end}}
             </form>
+            {{if .RemovalCommand}}<details><summary>Delete workspace and storage permanently</summary><p>Stop the original launcher first. The command checks ownership and waits for deletion; if pending, run it again. Do not stop tracking until deletion is confirmed. This deletes the entire namespace, including model PVCs and workspace data.</p><textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable workspace removal command" rows="4">{{.RemovalCommand}}</textarea></details>{{end}}
         </article>
         {{end}}
     </div>
@@ -348,9 +361,9 @@
         {{if .UpdateDigest}}<p><strong>Selected image</strong><br><code>{{.UpdateDigest}}</code></p>{{end}}
         {{if .UpdateNotice}}<p role="status">{{.UpdateNotice}}</p>{{end}}
         {{if .UpdateCommand}}
-        <aside class="notice">Changing Pipkin replaces its pod. Export any important workspace files first. Model storage and network policies are not changed. Review <a href="https://github.com/JakeKalstad/pipkin/releases" rel="noreferrer">Pipkin releases</a> for compatibility before running the command.</aside>
-        <details><summary>Apply reviewed version locally</summary><pre tabindex="0">{{.UpdateCommand}}</pre></details>
-        <details><summary>Roll back to the previous image</summary><pre tabindex="0">{{.RollbackCommand}}</pre><p>Rollback does not restore lost workspace files or undo application-level changes.</p></details>
+        <aside class="notice">Changing Pipkin replaces its pod. New standard workspaces retain files and review history in a dedicated PVC. Older workspaces may still use ephemeral storage; download important projects before changing releases. Model storage and network policies are not changed. Review <a href="https://github.com/JakeKalstad/pipkin/releases" rel="noreferrer">Pipkin releases</a> for compatibility before running the command.</aside>
+        <details><summary>Apply reviewed version locally</summary><textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.UpdateCommand}}</textarea></details>
+        <details><summary>Roll back to the previous image</summary><textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.RollbackCommand}}</textarea><p>Rollback does not restore lost workspace files or undo application-level changes.</p></details>
         {{else if eq .CurrentMode "zdr"}}
         <a class="button quiet" href="/quickstart-ai?guided=1&amp;connector={{.Connector}}&amp;pipkin_ref={{.UpdateRef}}">Create a new ZDR workspace</a>
         {{end}}
@@ -358,12 +371,12 @@
     {{end}}
     {{if .Lifecycle}}<div>
         <p>Run commands locally with the same kubeconfig. They verify the namespace was created by the guided wizard before modifying workloads. Model storage is retained.</p>
-        <p><a href="/quickstart-ai?guided=1&amp;connector={{.Connector}}&amp;manage={{.LifecycleNS}}&amp;versions=1#ai-releases">Check Pipkin versions</a></p>
-        <details open><summary>Check deployment progress and health</summary><pre>{{.StatusCommand}}</pre></details>
-        <details><summary>Stop workspace or retire ZDR session</summary><pre>{{.StopCommand}}</pre></details>
+        {{range .Watches}}{{if and (eq .Namespace $.LifecycleNS) .Fresh .Status.PipkinImage (eq .Status.Phase "ready")}}<p><a href="/quickstart-ai?guided=1&amp;connector={{$.Connector}}&amp;manage={{.Namespace}}&amp;versions=1#ai-releases">Check Pipkin versions</a></p>{{end}}{{end}}
+        <details><summary>Advanced: check deployment progress and health</summary><textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.StatusCommand}}</textarea></details>
+        <details><summary>Stop workspace or retire ZDR session</summary><textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.StopCommand}}</textarea></details>
         {{if not .ZDR}}
-        <details><summary>Resume standard workspace</summary><pre>{{.ResumeCommand}}</pre></details>
-        <details><summary>Open standard workspace privately</summary><pre>{{.OpenCommand}}</pre></details>
+        <details><summary>Resume standard workspace</summary><textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.ResumeCommand}}</textarea></details>
+        <details><summary>Open standard workspace privately</summary><textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.OpenCommand}}</textarea></details>
         {{end}}
     </div>{{end}}
 </section>

@@ -1,0 +1,47 @@
+{{define "compute-clusters"}}
+<section class="panel">
+    <div class="heading"><div><h2>Registered Kubernetes clusters</h2><p class="muted">Connections created by any setup workflow appear here, including Private AI.</p></div><a class="button quiet" href="/applications?new=1#connect-cluster">Connect cluster</a></div>
+    <div class="cards">
+        {{range .Clusters}}
+        <article class="inventory-card">
+            <h3>{{.Name}}</h3><p>{{len .Connections}} scoped connection(s)</p>
+            {{range .Connections}}<p>{{.Name}} · {{.Cluster}}{{if .Namespace}} · <code>{{.Namespace}}</code>{{end}}</p>
+            <p>{{if .Revoked}}<span class="status-pill danger">Revoked</span>{{else if and .Fresh .Healthy}}<span class="status-pill good">Connected</span>{{else}}<span class="status-pill warn">Needs connection or setup</span>{{end}}</p>
+            {{if .HostName}}<p>Host: <a href="/devices?q={{.HostName}}">{{.HostName}}</a></p>{{end}}
+            {{if not .Revoked}}<p>{{len .Apps}} reported applications · {{len .AIWatches}} tracked AI workspaces</p>
+            <div class="actions"><a class="button" href="/applications?connector={{.ID}}">Manage cluster &amp; apps</a><a href="/quickstart-ai?mode=manage&amp;connector={{.ID}}#lifecycle">AI workspaces</a><a href="/quickstart-ai?connector={{.ID}}">Deploy Private AI</a></div>
+            <details><summary>Remove or disconnect</summary><p>Disconnecting preserves workloads. Delete the cluster only on its management host.</p><a href="/applications?connector={{.ID}}#disconnect-connector">Disconnect connection</a>{{if eq .Diagnostic.Context "tunnelbun-gpu"}} · <a href="/clusters#cluster-removal">Local GPU cluster removal</a>{{end}}</details>{{end}}{{end}}
+        </article>
+        {{else}}<p>No registered clusters yet. Connect an existing cluster or use guided setup below.</p>{{end}}
+    </div>
+</section>
+{{end}}
+{{define "compute-workspaces"}}
+<section class="panel" id="ai-inventory">
+    <div class="heading"><div><h2>Private AI applications</h2><p class="muted">Pipkin + vLLM workspaces across registered clusters, including interrupted deployments.</p></div><a class="button quiet" href="/quickstart-ai">New workspace</a></div>
+    <div class="cards">
+        {{range .Workspaces}}
+        <article class="inventory-card">
+            <h3>{{.Namespace}}</h3><p>{{.Cluster}}{{if .Model}} · {{.Model}}{{end}}</p>
+            <p>{{if .Watch.Fresh}}<span class="status-pill {{if eq .Watch.Status.Phase "ready"}}good{{else}}warn{{end}}">{{.Watch.Status.Phase}}</span>{{else}}<span class="status-pill warn">Waiting for report</span>{{end}}</p>
+            <p>{{.Watch.Message}}</p>
+            <div class="actions">{{if .LocalURL}}<a class="button quiet" href="{{.LocalURL}}">Open local Pipkin (requires active port-forward)</a>{{end}}<a class="button" href="/quickstart-ai?connector={{.Connector}}&amp;manage={{.Namespace}}#lifecycle">Manage workspace</a><a href="/applications?connector={{.Connector}}">Cluster connection</a></div>
+            <details><summary>Stop or remove workspace</summary>
+            {{if .CanStop}}<form method="post" action="/quickstart-ai/watch">{{template "csrf" $}}<input type="hidden" name="connector" value="{{.Connector}}"><input type="hidden" name="namespace" value="{{.Namespace}}"><button class="quiet" name="action" value="stop">Stop / retire (retain models)</button></form>{{end}}
+            {{if .RemovalCommand}}<p>Delete permanently on the management host. All namespace data and model storage may be lost. Stop the original launcher first. The command checks ownership and waits for deletion; if pending, run it again. Do not stop tracking until deletion is confirmed.</p><textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable workspace deletion command" rows="4">{{.RemovalCommand}}</textarea>{{end}}
+            <form method="post" action="/quickstart-ai/watch">{{template "csrf" $}}<input type="hidden" name="connector" value="{{.Connector}}"><input type="hidden" name="namespace" value="{{.Namespace}}"><label>To stop tracking, type {{.Namespace}}<input name="confirm_forget" autocomplete="off" placeholder="{{.Namespace}}"></label><button class="quiet" name="action" value="forget">Stop tracking only (does not delete)</button></form></details>
+        </article>
+        {{else}}<p>No tracked AI applications yet.</p>{{end}}
+    </div>
+</section>
+{{end}}
+{{define "compute-apps"}}
+<section class="panel">
+    <div class="heading"><div><h2>Applications across clusters</h2><p class="muted">Last reported inventory, grouped by connection.</p></div><a class="button quiet" href="/catalogue">Browse catalogue</a></div>
+    <div class="cards">
+        {{range .Connectors}}{{if not .Revoked}}{{$cluster := .}}{{range .Apps}}
+        <article class="inventory-card"><h3>{{.Name}}</h3><p>{{$cluster.Name}} · {{$cluster.Namespace}} · {{.Preset}}</p><p>{{if and $cluster.Fresh $cluster.Healthy}}{{if eq .Replicas 0}}Stopped{{else}}{{.Ready}} / {{.Replicas}} ready{{end}}{{else}}Last known inventory; connection needs attention{{end}}</p>{{with $cluster.BrowserURL .}}<a class="button" href="{{.}}">Open privately</a>{{end}}<a class="button quiet" href="/applications?connector={{$cluster.ID}}#app-{{.Name}}">Manage application</a><details><summary>Remove application</summary><p>Retains persistent storage and Secrets.</p>{{if and $cluster.Fresh $cluster.Healthy (not $cluster.Job) (not $.ZDR)}}<form method="post" action="/applications">{{template "csrf" $}}<input type="hidden" name="connector" value="{{$cluster.ID}}"><input type="hidden" name="name" value="{{.Name}}"><input type="hidden" name="uid" value="{{.UID}}"><label>Type {{.Name}} to confirm<input name="confirm" required autocomplete="off"></label><button class="danger" name="action" value="delete">Remove workload</button></form>{{end}}{{if not $.ZDR}}{{with $cluster.ApplicationRemoval .}}<textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable application removal command" rows="4">{{.}}</textarea>{{end}}{{end}}</details></article>
+        {{end}}{{end}}{{end}}
+    </div>
+</section>
+{{end}}

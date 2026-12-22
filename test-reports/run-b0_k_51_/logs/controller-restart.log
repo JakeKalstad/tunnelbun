@@ -1,0 +1,11 @@
+Traceback (most recent call last):
+  File "/home/jake/dev/tunnelbun/tests/storage_smoke.py", line 154, in <module>
+    exercise(args.new.resolve())
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "/home/jake/dev/tunnelbun/tests/storage_smoke.py", line 104, in exercise
+    state, identity = snapshot(network_tables), snapshot(identity_tables)
+                      ~~~~~~~~^^^^^^^^^^^^^^^^
+  File "/home/jake/dev/tunnelbun/tests/storage_smoke.py", line 99, in snapshot
+    assert db.execute('SELECT version FROM tunnelbun_schema').fetchall() == [(4,)]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

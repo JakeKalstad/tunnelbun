@@ -75,7 +75,9 @@ def decode_ca(text):
 def validate_config(c):
     base = {"controller", "controller_ca", "id", "token", "cluster", "namespace", "api", "api_ca", "api_token", "admin_context"}
     mesh_fields = {"mesh_node", "mesh_ip", "mesh_interface"}
-    optional = {"generate_credentials", "admin_kubeconfig"}
+    optional = {"generate_credentials", "admin_kubeconfig", "cluster_uid"}
+    if "cluster_uid" in c and not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", c["cluster_uid"]):
+        raise ValueError("Invalid cluster UID")
     if set(c) - optional not in (base, base | mesh_fields):
         raise ValueError("Unexpected configuration fields")
     if "generate_credentials" in c and type(c["generate_credentials"]) is not bool:
@@ -623,6 +625,7 @@ def setup(path=None, context_hint="", kubeconfig="", gpu_inventory=False, connec
         raise SetupError("Enter the 43-character connector token shown at registration, not the connector ID.")
     c = {"controller": controller, "controller_ca": ca, "id": cid, "token": token, "cluster": label,
          "namespace": ns, "api": api, "api_ca": api_ca, "api_token": "temporary-not-a-real-token", "admin_context": context}
+    record_cluster_uid(c, context)
     c["generate_credentials"]=True
     if kubeconfig: c["admin_kubeconfig"]=kubeconfig
     validate_config(c)
@@ -758,12 +761,24 @@ def use_admin_config(c):
     if c.get("admin_kubeconfig"):
         os.environ["KUBECONFIG"]=c["admin_kubeconfig"]
 
+def record_cluster_uid(c, context):
+    try:
+        uid = json.loads(kubectl(context, "get", "namespace", "kube-system", "-o", "json"))["metadata"]["uid"]
+    except (SetupError, OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+        return
+    if not isinstance(uid, str) or not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", uid):
+        return
+    if c.get("cluster_uid") and c["cluster_uid"] != uid:
+        raise SetupError("Cluster UID changed; review locally")
+    c["cluster_uid"] = uid
+
 def renew(path):
     c = read_config(path)
     use_admin_config(c)
     api, ca = cluster_details(c["admin_context"])
     if api != c["api"] or ca != c["api_ca"]:
         raise SetupError("Cluster identity changed; review locally")
+    record_cluster_uid(c, c["admin_context"])
     c["api_token"] = kubectl(c["admin_context"], "-n", c["namespace"] + "-control", "create", "token", "connector", "--duration=24h").decode().strip()
     write_config(path, c, replace=True)
     print("Renewed local Kubernetes credential.")
@@ -964,6 +979,38 @@ def run_poll_loop(c, cluster, controller, runtime, once=False, managed_path=None
         time.sleep(5)
 
 
+def refresh_services():
+    """Reload only this checkout's unchanged, previously approved user units."""
+    root = Path.home() / ".config/systemd/user"
+    paths = sorted(set(DEFAULT.parent.glob("cluster-*.json")) |
+                   ({DEFAULT} if DEFAULT.exists() else set()))
+    failed = False
+    for path in paths:
+        try:
+            c = read_config(path)
+            unit = root / service.unit_name(c["id"])
+            if unit.is_symlink() or not unit.is_file():
+                continue
+            info = unit.stat()
+            if info.st_uid != os.getuid() or info.st_mode & 0o022:
+                continue
+            # Never start, replace or enable an unrelated/custom service.
+            if unit.read_text() != service.unit_text(Path(__file__).resolve(), path.resolve()):
+                continue
+            loaded = subprocess.run(["systemctl", "--user", "show", unit.name,
+                                     "-p", "FragmentPath", "--value"],
+                                    capture_output=True, text=True, timeout=10)
+            if loaded.returncode or loaded.stdout.strip() != str(unit.resolve()):
+                failed = True
+                continue
+            service.systemctl("try-restart", unit.name)
+            print("Refreshed the previously authorised connector service (if running).")
+        except (SetupError, OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+            failed = True
+    if failed:
+        print("Some local connector services could not be refreshed. Use the existing connection's local service repair if status stays stale.", file=sys.stderr)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--config", type=Path, default=None)
@@ -973,10 +1020,13 @@ def main():
     p.add_argument("--kubeconfig",default="",help="Dedicated local admin kubeconfig for setup")
     p.add_argument("--gpu-inventory", action="store_true", help="Offer read-only GPU node inventory permission during setup")
     p.add_argument("--guided", action="store_true", help="Use recommended namespace and label; review locally before creating resources")
-    p.add_argument("action", choices=["setup", "connect", "renew", "run", "once", "doctor", "enable-credentials", "enable-mesh", "disable-mesh", "managed-run", "start-service", "stop-service"])
+    p.add_argument("action", choices=["setup", "connect", "renew", "run", "once", "doctor", "enable-credentials", "enable-mesh", "disable-mesh", "managed-run", "start-service", "stop-service", "refresh-services"])
     a = p.parse_args()
     if os.geteuid() == 0:
         p.error("Run as your normal Kubernetes management user, not root")
+    if a.action == "refresh-services":
+        refresh_services()
+        return
     if a.action == "setup":
         setup(a.config, a.context, a.kubeconfig, a.gpu_inventory, a.connector_id, a.controller, a.guided)
         return

@@ -31,7 +31,7 @@ func initializeSchema(ctx context.Context, s *Store, dialect Dialect) error {
 			return fmt.Errorf("SQLite foreign keys must be enabled on every connection")
 		}
 	}
-	if err := s.exec(ctx, `CREATE TABLE tunnelbun_schema (version INTEGER PRIMARY KEY CHECK(version=4))`); err != nil {
+	if err := s.exec(ctx, `CREATE TABLE tunnelbun_schema (version INTEGER PRIMARY KEY CHECK(version=5))`); err != nil {
 		return err
 	}
 	schema := Schema
@@ -45,7 +45,7 @@ func initializeSchema(ctx context.Context, s *Store, dialect Dialect) error {
 			}
 		}
 	}
-	return s.exec(ctx, `INSERT INTO tunnelbun_schema(version) VALUES(4)`)
+	return s.exec(ctx, `INSERT INTO tunnelbun_schema(version) VALUES(5)`)
 }
 
 // Bootstrap publishes schema and both domains in one transaction.

@@ -84,7 +84,7 @@ func TestAIGuidedPlanAndLifecycle(t *testing.T) {
 		t.Fatal(e)
 	}
 	checkPlan(t, v.Script)
-	for _, want := range []string{"storage: 25Gi", "tunnelbun-ai-gpu-check", "torch.cuda.mem_get_info", "insecure-skip-tls-verify", "tunnelbun.io/ai-managed=true", "namespace: tb-apps-control", "resourceNames: [\"tunnelbun-ai-gpu-check\"", "tunnelbun-zdr-isolation", "memory.swap.max", "port-forward --address 127.0.0.1"} {
+	for _, want := range []string{"storage: 25Gi", "tunnelbun-ai-gpu-check", "torch.cuda.mem_get_info", `subprocess.run(["vllm", "serve", "--help"]`, `name: USER, value: "vllm"`, `name: TORCHINDUCTOR_CACHE_DIR, value: "/tmp/torchinductor"`, "insecure-skip-tls-verify", "tunnelbun.io/ai-managed=true", "namespace: tb-apps-control", "resourceNames: [\"tunnelbun-ai-gpu-check\"", "tunnelbun-zdr-isolation", "memory.swap.max", "port-forward --address 127.0.0.1"} {
 		if !strings.Contains(v.Script, want) {
 			t.Fatal("missing", want)
 		}

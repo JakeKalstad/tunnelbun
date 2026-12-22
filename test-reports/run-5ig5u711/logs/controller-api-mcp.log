@@ -1,0 +1,4 @@
+PASS: HTTPS login, network creation, invitation, device API, REST/MCP scope and shared DNS state
+PASS: controller-wide scope isolation; REST/MCP/UI state continuity and pending pairing
+PASS: SQLite restart and REST/MCP credential revocation
+PASS: audited decisions without raw bearer secrets

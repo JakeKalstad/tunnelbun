@@ -1,0 +1,37 @@
+ok  	tunnelbun/cmd/tunnelbun	2.978s
+?   	tunnelbun/cmd/tunnelbunctl	[no test files]
+ok  	tunnelbun/integrations/dbdrivers	1.095s
+ok  	tunnelbun/internal/agent	0.134s
+?   	tunnelbun/internal/buildinfo	[no test files]
+--- FAIL: TestAIGPUToInferenceLauncher (4.82s)
+    --- FAIL: TestAIGPUToInferenceLauncher/standard (1.79s)
+        ai_recovery_test.go:112: launcher failed: exit status 1
+            [1/5] Cluster identity checked; checking GPU and storage prerequisites
+            [2/5] Checking GPU runtime and available VRAM
+            GPU verification passed. Continuing to model staging.
+            [3/5] Downloading the pinned model (may take a while)
+            Model staging Job created.
+            [4/5] Starting vLLM and Pipkin
+            Workspace storage could not be verified or created safely; existing resources kept.
+    --- FAIL: TestAIGPUToInferenceLauncher/zdr (2.99s)
+        ai_recovery_test.go:112: launcher failed: exit status 1
+            Resuming the existing workspace; verified checkpoints will be reused.
+            [3/5] Downloading the pinned model (may take a while)
+            Model staging Job created.
+            [4/5] Starting isolated ZDR session
+            Inference readiness failed: status-unavailable
+FAIL
+FAIL	tunnelbun/internal/control	19.161s
+ok  	tunnelbun/internal/core	1.381s
+ok  	tunnelbun/internal/discovery	(cached)
+ok  	tunnelbun/internal/dnsfilter	0.016s
+ok  	tunnelbun/internal/identity	8.064s
+ok  	tunnelbun/internal/localtls	0.045s
+ok  	tunnelbun/internal/mobilepush	(cached)
+?   	tunnelbun/internal/persistence	[no test files]
+ok  	tunnelbun/internal/relational	(cached)
+ok  	tunnelbun/internal/rtcice	0.004s
+ok  	tunnelbun/internal/telemetry	(cached)
+?   	tunnelbun/internal/testfixture	[no test files]
+ok  	tunnelbun/pkg/tunnelbunclient	0.031s
+FAIL

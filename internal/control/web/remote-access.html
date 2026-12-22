@@ -67,7 +67,7 @@
             <strong>{{.Source.Name}} → {{.Destination.Name}}</strong>
             <p>{{.Service}} · <code>{{.Endpoint}}</code></p>
             {{if $.Applied}}{{if .Command}}
-            <pre>{{.Command}}</pre>
+            <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.Command}}</textarea>
             <p class="muted">Uses your local username. Set the correct remote account and verify the host key independently before first use.</p>
             {{else}}<p class="muted">Enter the overlay address and port in your authenticated client. Validate the destination certificate or identity.</p>{{end}}{{else}}<p class="muted">Awaiting verification of current policy.</p>{{end}}
         </div>
@@ -102,7 +102,7 @@
     <div class="heading">
         <div>
             <strong>{{.Name}} · {{.IP}}</strong>
-            <pre>{{.SSH}}</pre>
+            <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.SSH}}</textarea>
             <p>RDP <code>{{.RDP}}</code> · VNC <code>{{.VNC}}</code></p>
         </div>
     </div>

@@ -1,0 +1,134 @@
+.........Model staging Job created.
+Continuing the existing model staging Job.
+Continuing the existing model staging Job.
+..Continuing the existing model staging Job.
+..Resuming the existing workspace; verified checkpoints will be reused.
+...............gpg: keybox '/home/jake/dev/tunnelbun/test-reports/run-b0_k_51_/fixture-home/controller-python/tunnelbun-gpg-fc5pj50m/pubring.kbx' created
+gpg: keybox '/home/jake/dev/tunnelbun/test-reports/run-b0_k_51_/fixture-home/controller-python/tunnelbun-gpg-j621go_w/pubring.kbx' created
+gpg: AES256.CFB encrypted data
+gpg: encrypted with 1 passphrase
+gpg: keybox '/home/jake/dev/tunnelbun/test-reports/run-b0_k_51_/fixture-home/controller-python/tunnelbun-gpg-dvuddc03/pubring.kbx' created
+gpg: AES256.CFB encrypted data
+gpg: block_filter 0x0000578688332510: read error (size=61120,a->size=396)
+gpg: block_filter: pending bytes!
+...........................Refreshed the previously authorised connector service (if running).
+............Controller: https://controller.local
+Controller CA: /home/jake/dev/tunnelbun/test-reports/run-b0_k_51_/fixture-home/controller-python/tmpwussh31r/ca.crt
+Create dedicated namespaces tb-0f007385b6f9d4b7eeb27486 and tb-0f007385b6f9d4b7eeb27486-control in kind-dev
+Create restricted workload permissions and local renewable credentials.
+Also grant read-only GPU node inventory (no workload or admin privileges).
+..Controller: https://controller.local
+Controller CA: /home/jake/dev/tunnelbun/test-reports/run-b0_k_51_/fixture-home/controller-python/tmp2lmfni2a/ca.crt
+Create dedicated namespaces tb-apps-2 and tb-apps-2-control in kind-dev
+Create restricted workload permissions and local renewable credentials.
+Also grant read-only GPU node inventory (no workload or admin privileges).
+...Checking local Docker and existing cluster names.
+Checking kernel BPF compatibility (read-only).
+Preparing NVIDIA container access.
+Checking Minikube installation and profiles.
+Kubernetes NVIDIA GPUs: 1 registered; 1 on 1 ready uncordoned node(s).
+GPU cluster ready. Open Private AI in Tunnelbun, choose Connect a cluster, register it and use these commands.
+Use the connection-specific command from the Tunnelbun dashboard; do not register a second connector.
+Before running the reviewed Private AI launch command, select this same kubeconfig:
+export KUBECONFIG=/home/jake/dev/tunnelbun/test-reports/run-b0_k_51_/fixture-home/controller-python/tmpr6tib3zz/.kube/tunnelbun-ai-lab.config
+Choose the new cluster in Private AI. Runtime, CNI and retention controls must still pass its separate scheduled preflight.
+....Checking local Docker and existing cluster names.
+.Checking local Docker and existing cluster names.
+Checking kernel BPF compatibility (read-only).
+....Checking local Docker and existing cluster names.
+Checking kernel BPF compatibility (read-only).
+Preparing NVIDIA container access.
+Checking Minikube installation and profiles.
+Kubernetes NVIDIA GPUs: 1 registered; 1 on 1 ready uncordoned node(s).
+GPU cluster ready. Open Private AI in Tunnelbun, choose Connect a cluster, register it and use these commands.
+Use the connection-specific command from the Tunnelbun dashboard; do not register a second connector.
+Before running the reviewed Private AI launch command, select this same kubeconfig:
+export KUBECONFIG=/home/jake/dev/tunnelbun/test-reports/run-b0_k_51_/fixture-home/controller-python/tmph9vsqsjl/.kube/tunnelbun-ai-lab.config
+Choose the new cluster in Private AI. Runtime, CNI and retention controls must still pass its separate scheduled preflight.
+....Allow this connector to list Kubernetes node resources (read-only). Only aggregate GPU counts are sent to Tunnelbun.
+.Installed missing NVIDIA repository keyring.
+NVIDIA repository ready; refreshing apt indexes.
+.Installed missing NVIDIA stable repository source.
+NVIDIA repository ready; refreshing apt indexes.
+....Checking read-only kernel BPF setting with sudo (no settings are changed).
+Checking read-only kernel BPF setting with sudo (no settings are changed).
+..........s........................................................................Made the local Tunnelbun configuration directory private (0700).
+.............................Workspace namespace already absent. You may stop tracking it.
+.Removal requested; PVCs and Secrets retained.
+...This deletes ALL resources in ai-test including model PVCs and workspace data. Stop the original launcher first.
+.Workspace deletion already pending; checking progress.
+...This deletes ALL resources in ai-test including model PVCs and workspace data. Stop the original launcher first.
+Namespace deletion requested.
+Confirmed removed: namespace ai-test
+Stop tracking only after namespace removal is confirmed.
+.This deletes ALL resources in ai-test including model PVCs and workspace data. Stop the original launcher first.
+Namespace deletion requested.
+.This deletes ALL resources in ai-test including model PVCs and workspace data. Stop the original launcher first.
+Namespace deletion requested.
+Stop tracking only after namespace removal is confirmed.
+.s.s...............ERemove orphaned GPU configuration tunnelbun-gpu
+Remove /home/jake/dev/tunnelbun/test-reports/run-b0_k_51_/fixture-home/controller-python/tmp41zsn7ha/.kube/tunnelbun-tunnelbun-gpu.config
+.Remove /home/jake/dev/tunnelbun/test-reports/run-b0_k_51_/fixture-home/controller-python/tmpze91spf3/data
+Remove /home/jake/dev/tunnelbun/test-reports/run-b0_k_51_/fixture-home/controller-python/tmpze91spf3/owned
+.E.E..
+======================================================================
+ERROR: test_local_gpu_cleanup_scope (test_uninstall.ResetTests.test_local_gpu_cleanup_scope)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jake/dev/tunnelbun/tests/test_uninstall.py", line 120, in test_local_gpu_cleanup_scope
+    u.clean_local_clusters(Path('/checkout'))
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/home/jake/dev/tunnelbun/deploy/uninstall.py", line 318, in clean_local_clusters
+    stop_local_forwards(home, user.pw_uid)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/home/jake/dev/tunnelbun/deploy/uninstall.py", line 251, in stop_local_forwards
+    env = dict(os.fsdecode(a).split('=', 1) for a in (p/'environ').read_bytes().split(b'\0') if b'=' in a)
+                                                     ~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.14/pathlib/__init__.py", line 778, in read_bytes
+    with self.open(mode='rb', buffering=0) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/pathlib/__init__.py", line 772, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 13] Permission denied: '/proc/3320/environ'
+
+======================================================================
+ERROR: test_reset_order_and_scoped_commands (test_uninstall.ResetTests.test_reset_order_and_scoped_commands)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jake/dev/tunnelbun/tests/test_uninstall.py", line 75, in test_reset_order_and_scoped_commands
+    u.reset(Path('/checkout'))
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/home/jake/dev/tunnelbun/deploy/uninstall.py", line 484, in reset
+    guard_agent_namespaces()
+    ~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/home/jake/dev/tunnelbun/deploy/uninstall.py", line 41, in guard_agent_namespaces
+    for p in root.iterdir() if p.name not in ('.lock','.operations.lock'))
+             ~~~~~~~~~~~~^^
+  File "/usr/lib/python3.14/pathlib/__init__.py", line 837, in iterdir
+    with os.scandir(root_dir) as scandir_it:
+         ~~~~~~~~~~^^^^^^^^^^
+PermissionError: [Errno 13] Permission denied: '/var/lib/tunnelbun-agent-vpn'
+
+======================================================================
+ERROR: test_stop_failure_preserves_state (test_uninstall.ResetTests.test_stop_failure_preserves_state)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jake/dev/tunnelbun/tests/test_uninstall.py", line 235, in test_stop_failure_preserves_state
+    u.reset(Path('/checkout'))
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/home/jake/dev/tunnelbun/deploy/uninstall.py", line 484, in reset
+    guard_agent_namespaces()
+    ~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/home/jake/dev/tunnelbun/deploy/uninstall.py", line 41, in guard_agent_namespaces
+    for p in root.iterdir() if p.name not in ('.lock','.operations.lock'))
+             ~~~~~~~~~~~~^^
+  File "/usr/lib/python3.14/pathlib/__init__.py", line 837, in iterdir
+    with os.scandir(root_dir) as scandir_it:
+         ~~~~~~~~~~^^^^^^^^^^
+PermissionError: [Errno 13] Permission denied: '/var/lib/tunnelbun-agent-vpn'
+
+----------------------------------------------------------------------
+Ran 240 tests in 9.770s
+
+FAILED (errors=3, skipped=3)

@@ -1,0 +1,33 @@
+{"type":"status","message":"Agentic: draft"}
+{"type":"usage","input_tokens":20,"output_tokens":5,"cached_tokens":8}
+{"type":"status","message":"Agentic: review"}
+{"type":"usage","input_tokens":40,"output_tokens":10,"cached_tokens":16}
+{"type":"status","message":"Agentic: validate delivery"}
+{"type":"status","message":"Agentic: draft"}
+{"type":"usage","input_tokens":20,"output_tokens":5,"cached_tokens":8}
+{"type":"status","message":"Agentic: review"}
+{"type":"usage","input_tokens":40,"output_tokens":10,"cached_tokens":16}
+{"type":"status","message":"Agentic: validate delivery"}
+{"type":"status","message":"Agentic: draft"}
+{"type":"status","message":"Uploading project ZIP (sparse archive protocol)"}
+{"type":"status","message":"Model processing ZIP"}
+{"type":"status","message":"Hosted draft returned no ZIP; switching to text edits"}
+{"type":"status","message":"Agentic: review"}
+{"type":"status","message":"Agentic: validate delivery"}
+{"type":"status","message":"Model reply did not match the edit format. Retrying once."}
+{"type":"status","message":"Model reply did not match the edit format. Retrying once."}
+--- FAIL: TestInitialiseProjectPreservesReadme (0.00s)
+    project_test.go:48: stat /home/jake/dev/tunnelbun/test-reports/run-f4b8jkdu/fixture-home/pipkin-go/TestInitialiseProjectPreservesReadme3687982105/001/seed-round/.git: no such file or directory
+{"type":"usage","input_tokens":8,"output_tokens":2,"cached_tokens":4}
+{"type":"usage","input_tokens":8,"output_tokens":2,"cached_tokens":4}
+{"type":"usage","input_tokens":8,"output_tokens":2,"cached_tokens":4}
+{"type":"usage","input_tokens":4,"output_tokens":3}
+{"type":"usage","input_tokens":4,"output_tokens":3}
+{"type":"status","message":"Uploading project ZIP (sparse archive protocol)"}
+{"type":"status","message":"Model processing ZIP"}
+{"type":"status","message":"Model tool work in progress"}
+{"type":"usage","input_tokens":150,"output_tokens":70,"cached_tokens":12}
+{"type":"status","message":"Downloading returned ZIP"}
+FAIL
+FAIL	pipkin/cmd/pipkin	6.211s
+FAIL

@@ -3,9 +3,11 @@
     <div>
         <p class="eyebrow">Infrastructure</p>
         <h1>Kubernetes</h1>
-        <p class="muted">Create a local development cluster or use an enrolled mesh host. Deploy applications after setup.</p>
+        <p class="muted">View registered clusters and their applications, or set up a new cluster.</p>
     </div><div class="actions"><a class="button" href="/applications">Manage applications</a><a class="button quiet" href="/quickstart-ai">Private AI</a><a class="button quiet" href="/docs/kubernetes">Kubernetes guide</a></div>
 </div>
+{{if eq .Step "host"}}{{if not .Network}}{{template "compute-clusters" .Inventory}}{{template "compute-workspaces" .Inventory}}{{end}}{{end}}
+{{if eq .Step "host"}}<details class="panel" id="cluster-removal"><summary>Remove local GPU cluster</summary><p>Run on the management host. This explicitly selects the tunnelbun-gpu profile, including an unverified profile with that name. The reset utility asks for confirmation. Verify the profile on this host first. All workloads and storage in the removed cluster may be lost. Disconnect its registrations separately after deletion.</p><textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable GPU cluster removal command" rows="3">make reset-kubernetes PROFILE=tunnelbun-gpu</textarea><p>For k3d, use the removal command under the enrolled host inventory below.</p></details><h2>Set up a new cluster or inspect a host</h2>{{end}}
 <section class="wizard" aria-label="Kubernetes wizard">{{template "wizard-nav" .Steps}}<div class="wizard-body">
         <div class="wizard-main" data-step="{{.Step}}">{{if eq .Step "host"}}<article>
                 <h2>Choose where to run your cluster</h2>
@@ -52,7 +54,7 @@
                 </div>
                 <p class="muted">Observed {{.Selected.Observed.Format "15:04:05 MST"}} · Expires after 3 minutes.
                     {{.Selected.Error}}</p>{{end}}
-                <pre>sudo tunnelbunctl cluster-report</pre>
+                <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">sudo tunnelbunctl cluster-report</textarea>
                 <details>
                     <summary>Install or repair prerequisites</summary>
                     <p>Use the trusted upstream distribution instructions. Tunnelbun does not replace an existing Docker
@@ -65,11 +67,11 @@
                         <div><a href="https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/"
                                 rel="noreferrer">kubectl installation</a>. Select the matching Kubernetes minor.</div>
                     </div>
-                    <pre>sudo apt install iproute2 python3 curl ca-certificates
+                    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">sudo apt install iproute2 python3 curl ca-certificates
 docker version
 k3d version
 kubectl version --client
-sudo tunnelbunctl cluster-report</pre>
+sudo tunnelbunctl cluster-report</textarea>
                     <p>Run the generated cluster creation script as your normal, trusted Docker-enabled user. Docker
                         access is root-equivalent.</p>
                 </details>
@@ -78,7 +80,7 @@ sudo tunnelbunctl cluster-report</pre>
                     <p>This enables local root-run, fixed read-only Docker/Kubernetes probes every minute. Do this only
                         on a trusted enrolled cluster host. Reports contain versions, routes and counts, not
                         kubeconfigs, tokens or logs.</p>
-                    <pre>sudo tee /etc/systemd/system/tunnelbun-cluster-report.service &gt;/dev/null &lt;&lt;'UNIT'
+                    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">sudo tee /etc/systemd/system/tunnelbun-cluster-report.service &gt;/dev/null &lt;&lt;'UNIT'
 [Unit]
 Description=Tunnelbun local cluster inventory
 [Service]
@@ -97,7 +99,7 @@ WantedBy=timers.target
 UNIT
 sudo systemctl daemon-reload
 sudo systemctl enable --now tunnelbun-cluster-report.timer
-sudo systemctl start tunnelbun-cluster-report.service</pre>
+sudo systemctl start tunnelbun-cluster-report.service</textarea>
                     <p>Stop reporting: <code>sudo systemctl disable --now tunnelbun-cluster-report.timer</code>.</p>
                 </details>
             </article>
@@ -112,7 +114,7 @@ sudo systemctl start tunnelbun-cluster-report.service</pre>
                         {{.MemoryMiB}} MiB (aggregate)</p>{{else}}<p class="muted">Resource metrics unavailable;
                         requires a functioning metrics API.</p>{{end}}<details>
                         <summary>Inspect workloads and logs locally</summary>
-                        <pre>cfg=$(mktemp)
+                        <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">cfg=$(mktemp)
 chmod 600 "$cfg"
 k3d kubeconfig get {{.Name}} &gt; "$cfg"
 kubectl --kubeconfig "$cfg" get deployments,pods,services -A
@@ -120,7 +122,7 @@ kubectl --kubeconfig "$cfg" top nodes
 kubectl --kubeconfig "$cfg" top pods -A
 # Select an actual namespace and pod from the listing:
 # kubectl --kubeconfig "$cfg" -n NAMESPACE logs POD --tail=100
-rm -f "$cfg"</pre>
+rm -f "$cfg"</textarea>
                         <p>Resource metrics require a functioning metrics API. Logs stay on the host. For workload
                             changes, use a reviewed manifest with
                             <code>kubectl apply --dry-run=server -f manifest.yaml</code> before applying it. For a
@@ -132,7 +134,7 @@ rm -f "$cfg"</pre>
                         <summary>Remove {{.Name}} from this host</summary>
                         <p>Destructive; this removes the cluster and its workloads. Run only on
                             {{$.SelectedHost.Label}}. The confirmation prevents accidental paste-and-run deletion.</p>
-                        <pre>(
+                        <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">(
 set -eu
 name={{.Name}}
 read -r -p "Type DELETE-$name to remove the cluster: " confirm
@@ -143,7 +145,7 @@ k3d cluster delete "$name"
 sudo rm -f "/etc/systemd/system/tunnelbun-k3d-$name.service" "/etc/tunnelbun/k3d-$name-oidc-ca.crt"
 sudo systemctl daemon-reload
 sudo tunnelbunctl cluster-report
-)</pre>
+)</textarea>
                     </details>
                 </section>{{else}}<p>{{if .Selected.Observed.IsZero}}Submit a report to discover existing
                     clusters.{{else}}No clusters returned by the latest probe. Check any reported error above.{{end}}
@@ -200,7 +202,7 @@ sudo tunnelbunctl cluster-report
                 <div class="actions"><a class="button" href="{{.ScriptURL}}">Download setup script</a></div>
                 <p>On the selected Linux host, run the downloaded file as your normal Docker-enabled user. Adjust the
                     path if your browser saves it elsewhere.</p>
-                <pre>bash "$HOME/Downloads/tunnelbun-k3d.sh"</pre>
+                <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">bash "$HOME/Downloads/tunnelbun-k3d.sh"</textarea>
                 <details>
                     <summary>View or copy full setup script</summary>
                     <p>Copy the entire block, including the final delimiter. It runs in a separate Bash process, leaving
@@ -208,16 +210,16 @@ sudo tunnelbunctl cluster-report
                         aria-label="Complete cluster setup script">{{.Script}}</textarea>
                 </details>
                 <p>The script verifies dependencies, CIDRs and port availability. It writes a private, separate kubeconfig and prints the exact connector setup commands. It does not modify your default kubeconfig.</p>
-                {{if not .Local}}<p>Upgrade your mesh agent first. If UFW is active, permit the API port only on the mesh interface.</p><pre>sudo ufw allow in on bun0 to any port {{.Port}} proto tcp</pre>{{end}}
+                {{if not .Local}}<p>Upgrade your mesh agent first. If UFW is active, permit the API port only on the mesh interface.</p><textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">sudo ufw allow in on bun0 to any port {{.Port}} proto tcp</textarea>{{end}}
                 <article class="panel"><h3>Next: connect applications</h3><p>Once cluster creation succeeds, register a connection and use its guided local assistant. Start the assistant with the kubeconfig selected by the cluster setup script. The Applications catalogue works without mesh access.</p><a class="button" href="/applications?cluster={{.Name}}&amp;new=1#connect-cluster">Connect {{.Name}} to Applications</a></article>
                 {{if not .Local}}<details>
                     <summary>Verify and inspect workloads</summary>
-                    <pre>{{.Inspect}}</pre>
+                    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.Inspect}}</textarea>
                 </details>
                 <details>
                     <summary>Remove this cluster and workloads</summary>
                     <p>Destructive. Requires explicit confirmation on the selected host.</p>
-                    <pre>{{.Remove}}</pre>
+                    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.Remove}}</textarea>
                 </details>
                 <details>
                     <summary>Identity &amp; access (OIDC and RBAC)</summary>
@@ -227,7 +229,7 @@ sudo tunnelbunctl cluster-report
                         trust its CA independently of the host; verify this before enabling OIDC. No automatic identity
                         grant is made.</p>
                     <p>Preview a read-only group binding after OIDC is configured (does not apply it):</p>
-                    <pre>{{.RBAC}}</pre>
+                    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.RBAC}}</textarea>
                     <p>See <a href="https://kubernetes.io/docs/reference/access-authn-authz/authentication/"
                             rel="noreferrer">Kubernetes OIDC authentication</a>. Keep a recovery admin kubeconfig
                         locally.</p>

@@ -138,7 +138,7 @@ func TestUXNavigationAndOwnership(t *testing.T) {
 	}
 	for _, path := range []string{"/", "/networks", "/networks/home", "/networks/home/discovery", "/devices", "/devices?page=2", "/audit", "/access-policy", "/identity", "/identity?tab=groups", "/identity?tab=clients", "/identity?tab=ldap", "/identity?tab=audit", "/connect", "/activate", "/my-devices", "/docs", "/clusters", "/clusters?host=" + other.ID, "/relay"} {
 		w := call("GET", path, nil, admin)
-		if w.Code != 200 || !strings.Contains(w.Body.String(), "Documentation") || strings.Contains(w.Body.String(), "<script") {
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "Documentation") || unexpectedScript(w.Body.String()) {
 			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
 		}
 	}
@@ -157,7 +157,7 @@ func TestUXNavigationAndOwnership(t *testing.T) {
 	} {
 		w := call("GET", tc.path, nil, admin)
 		body := w.Body.String()
-		if w.Code != 200 || !strings.Contains(body, tc.want) || strings.Contains(body, tc.absent) || strings.Contains(body, "<script") {
+		if w.Code != 200 || !strings.Contains(body, tc.want) || strings.Contains(body, tc.absent) || unexpectedScript(body) {
 			t.Fatalf("wizard %s: expected %q absent %q: %d %s", tc.path, tc.want, tc.absent, w.Code, body)
 		}
 	}

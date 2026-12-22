@@ -1,0 +1,6 @@
+make: Warning: File 'Makefile' has modification time 13346 s in the future
+mkdir -p bin
+CGO_ENABLED=1 go build -buildvcs=false -trimpath -ldflags "-X tunnelbun/internal/buildinfo.Revision=b9e4884b340ca126" -o bin/tunnelbun ./cmd/tunnelbun
+mkdir -p bin
+CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags "-X tunnelbun/internal/buildinfo.Revision=b9e4884b340ca126" -o bin/tunnelbunctl ./cmd/tunnelbunctl
+make: warning:  Clock skew detected.  Your build may be incomplete.

@@ -42,6 +42,27 @@ class WorkerTests(unittest.TestCase):
             self.assertEqual(worker.execute(request),0)
         gpu.prepare_host.assert_called_once_with(check_only=True)
 
+    def test_bpf_metadata_validated_only_for_create_and_fixed_error_codes(self):
+        from types import SimpleNamespace
+        request = payload('create',connector='',controller='',context='',token='',ca='',
+                          bpf_preflight={"hardened":False,"checked_at":100})
+        self.assertEqual(worker.validate(request), request)
+        for check in ({"hardened":0,"checked_at":100}, {"hardened":False,"checked_at":-1},
+                      {"hardened":False,"checked_at":True}, {"hardened":False,"checked_at":100,"command":"sudo"}):
+            with self.assertRaises(ValueError):
+                worker.validate(dict(request,bpf_preflight=check))
+        with self.assertRaises(ValueError):
+            worker.validate(dict(request,action='prepare'))
+        class Unavailable(Exception): pass
+        class Incompatible(Exception): pass
+        gpu = SimpleNamespace(WorkspaceRepairError=type("WorkspaceRepairError", (Exception,), {}), BPFCheckUnavailable=Unavailable, BPFIncompatible=Incompatible, SetupError=RuntimeError,
+                              create=Mock(side_effect=Unavailable))
+        with patch.object(worker,'load',return_value=gpu):
+            self.assertEqual(worker.execute(request),15)
+            gpu.create.assert_called_once_with(worker.PROFILE,browser_approved=True,bpf_preflight=request["bpf_preflight"])
+            gpu.create.side_effect=Incompatible
+            self.assertEqual(worker.execute(request),16)
+
     def test_existing_registration_mismatch_refused(self):
         apps = Mock()
         apps.resolve_config.return_value=Path('/unused/config')

@@ -18,6 +18,7 @@ from pathlib import Path
 import secrets
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -28,6 +29,7 @@ worker_spec = importlib.util.spec_from_file_location("provision_worker", ROOT/"p
 worker = importlib.util.module_from_spec(worker_spec)
 worker_spec.loader.exec_module(worker)
 pairing_api = worker.load("provision_pair")
+local_cluster_state = worker.load("local_cluster_state")
 BOOTSTRAP_TTL = 10 * 60
 SESSION_TTL = 4 * 60 * 60
 
@@ -136,7 +138,14 @@ def inventory():
         names = sorted({str(x.get('Name', x.get('name'))) for x in entries if isinstance(x, dict) and (x.get('Name') or x.get('name'))})
     except (ValueError, TypeError, AttributeError):
         names = []
-    return {'gpu': gpu.splitlines()[:16] if gpu is not None else None,
+    absent = False
+    try:
+        # Pin Docker to the same local daemon used by uninstall.
+        env = dict(os.environ, DOCKER_HOST='unix:///var/run/docker.sock', DOCKER_CONTEXT='')
+        absent = 'tunnelbun-gpu' not in names and local_cluster_state.absent('tunnelbun-gpu', Path.home(), lambda *args: subprocess.run(args, env=env, capture_output=True, text=True, timeout=4), os.environ.get('MINIKUBE_HOME'))
+    except (OSError, RuntimeError, subprocess.TimeoutExpired):
+        pass
+    return {'local_gpu_absent': absent, 'gpu': gpu.splitlines()[:16] if gpu is not None else None,
             'contexts': contexts.splitlines()[:64] if contexts is not None else None,
             'profiles': names[:64] if profiles is not None else None,
             'current': current.strip() if current and current.strip() in (contexts or '').splitlines() else None}
@@ -158,6 +167,12 @@ def recommended_step(job, existing, config_ready, recoverable=False):
 
 def workspace_state(discovered, config):
     """Recognise existing workspaces even when their configuration is incomplete."""
+    if discovered.get('local_gpu_absent'):
+        try:
+            local_cluster_state.private_artifacts(config, os.getuid())
+            return False, False
+        except (RuntimeError, OSError):
+            pass
     exists = config.exists() or config.is_symlink()
     profiles = discovered.get('profiles')
     contexts = discovered.get('contexts')
@@ -169,7 +184,7 @@ def action_allowed(action, existing, ready, recoverable=False):
     if action in ("connect-cluster", "check", "repair", "stop", "reporting", "credentials"):
         return True
     if action == 'recover':
-        return existing and not ready and recoverable
+        return existing and (ready or recoverable)
     if action == 'create':
         return not existing
     if action in ('verify', 'connect'):
@@ -178,7 +193,7 @@ def action_allowed(action, existing, ready, recoverable=False):
 
 
 def can_recover(discovered, config):
-    return not config.exists() and not config.is_symlink() and 'tunnelbun-gpu' in (discovered.get('contexts') or [])
+    return not discovered.get('local_gpu_absent') and not config.exists() and not config.is_symlink() and 'tunnelbun-gpu' in (discovered.get('contexts') or [])
 
 
 def pairing_details(cid, origin):
@@ -269,6 +284,42 @@ def page(title, body, refresh=False):
             '<title>'+html.escape(title)+'</title><link rel="stylesheet" href="/style.css">'+body+'</html>')
 
 
+def private_provisioning_directory():
+    # mkdir(parents=True, mode=0700) does not apply the mode to intermediate
+    # directories. Older assistants could leave the connector receipt parent
+    # group-writable and consequently reject every new connection.
+    parent = Path.home()/'.config/tunnelbun'
+    parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(fd)
+        if info.st_uid != os.getuid():
+            raise RuntimeError('Tunnelbun configuration directory must be owned by the local user')
+        if info.st_mode & 0o077:
+            os.fchmod(fd, 0o700)
+            print('Made the local Tunnelbun configuration directory private (0700).', flush=True)
+    finally:
+        os.close(fd)
+    return parent/'provisioning'
+
+
+def gpu_terminal_preflight():
+    # This runs only in main, from the terminal before HTTP starts. No
+    # browser request can execute sudo or provide a compatibility result.
+    sys.path.insert(0, str(ROOT))
+    gpu = worker.load("gpu-setup")
+    try:
+        check = gpu.terminal_bpf_preflight()
+    except (gpu.SetupError, OSError, ValueError):
+        print('Kernel BPF compatibility could not be checked. Existing cluster setup is still available.', flush=True)
+        return None
+    if check["hardened"]:
+        print('Kernel BPF hardening is enabled. Use an existing GPU-capable cluster; no settings were changed.', flush=True)
+    else:
+        print('Kernel BPF compatibility verified (read-only).', flush=True)
+    return check
+
+
 class Provisioner:
     def __init__(self, directory, default_mode='cluster', pairing=None, registration_token=''):
         self.directory = directory
@@ -294,6 +345,7 @@ class Provisioner:
         self.inventory_cache = None
         self.inventory_time = 0
         self.payload = None
+        self.bpf_preflight = None
         self.process_handle = None
         self.cancel_requested = False
         self.connection_scope = None
@@ -410,6 +462,9 @@ class Provisioner:
                     token, ca = candidate["token"], candidate["ca"]
         payload = {'action':action, 'connector':cid, 'controller':controller, 'context':context_hint,
                    'gpu':gpu_inventory, 'token':token, 'ca':ca}
+        # Only locally collected terminal metadata, never form data.
+        if action == 'create' and self.bpf_preflight is not None:
+            payload['bpf_preflight'] = dict(self.bpf_preflight)
         try:
             worker.validate(payload)
         except (ValueError, TypeError):
@@ -683,15 +738,23 @@ class Provisioner:
                     body = ('<h1>Set up private AI on this computer</h1><p class="next"><strong>Next:</strong> '+esc(guidance)+'</p>'+status+pairing_panel+
                             '<section><h2>1. Prepare the workspace</h2>')
                     if ready:
-                        body += '<p>Dedicated workspace configuration found. GPU readiness is checked automatically when connecting.</p>'
+                        body += '<p>Existing workspace detected. Connect it directly, or repair its private API connection if setup was interrupted. No cluster is recreated.</p>'+form_open()+hidden_coordinates()+button('recover','Repair workspace connection')+'</form>'
                     elif existing and not recoverable:
                         body += '<p>An existing profile needs repair. It will not be recreated or adopted automatically.</p>'
                     else:
                         action = 'recover' if recoverable else 'create'
                         explanation = 'Recover the verified existing context without changing the cluster.' if recoverable else 'Create a loopback-only NVIDIA Minikube workspace with restricted policy. This may download the pinned Minikube release and cluster images; it never installs host packages or restarts Docker.'
-                        body += '<p>'+explanation+'</p>'+form_open()+hidden_coordinates()+button(action)+'</form>'
+                        body += '<p>'+explanation+'</p>'
+                        if action == 'create' and discovered.get('local_gpu_absent') and (config.exists() or config.with_suffix('.owned').exists()):
+                            body += '<aside>The previous GPU cluster is gone. Creating a workspace will first remove its obsolete dedicated connection files.</aside>'
+                        if action == 'create' and app.bpf_preflight is not None:
+                            if app.bpf_preflight['hardened']:
+                                body += '<aside>Kernel BPF hardening was enabled when the assistant started. Use an existing GPU-capable cluster, or restart after your administrator has verified compatibility. Tunnelbun does not change this setting.</aside>'
+                            else:
+                                body += '<p>Kernel compatibility was verified in the terminal. If the check is no longer fresh, restart the GPU assistant.</p>'
+                        body += form_open()+hidden_coordinates()+button(action)+'</form>'
                     body += '<p><strong>Detected graphics hardware:</strong> '+display(discovered['gpu'])+'</p>'
-                    body += ('<details><summary>GPU prerequisites and checks</summary><p>Host graphics support must already be working. If not, close this assistant and start <code>make provision-local-gpu</code> to approve host preparation once. Browser actions never invoke sudo.</p>'+
+                    body += ('<details><summary>GPU prerequisites and checks</summary><p>For a new workspace, start <code>make provision-local MODE=gpu</code> to check kernel compatibility in the terminal. If NVIDIA host graphics support is not ready, use <code>make provision-local-gpu</code> instead. Browser actions never invoke sudo or change kernel hardening.</p>'+
                              form_open()+hidden_coordinates()+button('prepare','Check host graphics support')+' '+button('verify','Check workspace GPU',not ready)+'</form></details></section>'+
                              '<section><h2>2. Connect the workspace</h2>'+form_open()+coordinates()+credentials()+
                              '<p>Approve the dedicated cluster connection, restricted application namespace, read-only GPU inventory and local user service.</p>'+
@@ -843,7 +906,10 @@ def main():
     except ValueError:
         parser.error('Provide the exact connector ID and HTTPS controller address from Tunnelbun')
     import fcntl
-    directory=Path.home()/'.config/tunnelbun/provisioning'
+    try:
+        directory = private_provisioning_directory()
+    except (OSError, RuntimeError):
+        raise SystemExit('Could not secure ~/.config/tunnelbun. Check that it is a real directory owned by your user.') from None
     directory.mkdir(mode=0o700,parents=True,exist_ok=True)
     if directory.is_symlink() or directory.stat().st_uid!=os.getuid() or directory.stat().st_mode & 0o077:
         raise SystemExit('Provisioning directory must be private and owned by the local user')
@@ -871,11 +937,19 @@ def main():
             if not worker.ID.fullmatch(registration_token):
                 raise SystemExit('Invalid registration token; use the exact token from the original registration tab.')
         app=Provisioner(directory,mode,pairing,registration_token)
+        # An explicit GPU launch overrides a restored cluster-mode draft.
+        if args.mode or args.prepare_gpu:
+            app.default_mode = mode
         registration_token = ''
+        # Only creation needs this check. Do not require sudo just to connect
+        # or recover an existing dedicated workspace.
+        config = Path.home()/'.kube/tunnelbun-tunnelbun-gpu.config'
+        if app.default_mode == 'gpu' and not workspace_state(app.discover(), config)[0]:
+            app.bpf_preflight = gpu_terminal_preflight()
         host='127.0.0.1:8765'
         server=ThreadingHTTPServer(('127.0.0.1',8765),app.handler(host))
         threading.Thread(target=server.serve_forever,daemon=True).start()
-        print('Open this one-time local authorisation link within 10 minutes:',flush=True)
+        print('Open this one-time local authorisation link on this computer within 10 minutes (loopback only):',flush=True)
         print('http://'+host+'/authorize?'+urlencode({'key':app.bootstrap}),flush=True)
         print(('This link opens the selected registration directly. Approve and connect in the browser.' if pairing else 'Then open the registration-specific setup link from the dashboard in the same browser.')+' The session lasts up to four hours. Close this terminal to end local authority.',flush=True)
         def stop(signum, frame):

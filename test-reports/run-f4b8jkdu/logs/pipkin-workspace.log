@@ -1,0 +1,3 @@
+PASS: stdio MCP reviewed web-created delivery; unapproved apply and out-of-scope job refused
+PASS: upload, provider API delivery, review, explicit download, apply and rejected/deleted files
+PASS: standard restart persistence, exact removal confirmation and retained review history

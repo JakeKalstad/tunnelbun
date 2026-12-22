@@ -86,5 +86,5 @@ MESSAGES={
     "setup":"Connector registration received; local namespace setup has not finished.",
 }
 def diagnostic(config, code=""):
-    return {"context":config["admin_context"],"endpoint":config["api"],"code":code,
+    return {"cluster_uid":config.get("cluster_uid", ""),"context":config["admin_context"],"endpoint":config["api"],"code":code,
             "expiry":expiry_hint(config["api_token"]),"generate_credentials":config.get("generate_credentials",False)}

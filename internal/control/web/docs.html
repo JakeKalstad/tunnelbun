@@ -43,7 +43,7 @@
     {{else if eq .Topic "start"}}<aside class="notice"><strong>Fresh local installation</strong>
         <p>On a trusted Debian/Ubuntu systemd host, extract the source and run this as your normal sudo-capable user:
         </p>
-        <pre>./deploy/quickstart.sh</pre>
+        <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">./deploy/quickstart.sh</textarea>
         <p>Already have Go 1.23+, Make and Python 3? Use <code>make install</code>. The installer installs missing
             networking tools, builds binaries and bundles, verifies the mDNS hostname, prompts for an admin password and
             starts native HTTPS. Open the printed .local URL. Trust the public CA at
@@ -60,10 +60,10 @@
         invitation QR only opens web onboarding. Verify the first handshake and transfer counters, then check <a
             href="/dns">DNS protection</a>.</p>
     <h2>3. Maintain</h2>
-    <pre>make status
+    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">make status
 make doctor
 make upgrade
-make reset-password</pre>
+make reset-password</textarea>
     <p>Upgrade preserves state; restart a foreground development controller afterwards. Development uses
         <code>make dev</code> with the advertised mDNS name. Stop a development controller before password recovery. Do
         not use uninstall unless you intend to erase all Tunnelbun credentials. See the source QUICKSTART.md for the
@@ -73,14 +73,14 @@ make reset-password</pre>
         hostname or a reserved LAN IPv4 or IPv6 ULA address. The dashboard, OIDC issuer, invitations and activation
         links all use that same origin. No reverse proxy is needed.</p>
     <h2>1. Start local HTTPS</h2>
-    <pre>sudo apt install avahi-daemon avahi-utils qrencode
+    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">sudo apt install avahi-daemon avahi-utils qrencode
 sudo systemctl enable --now avahi-daemon
 # Keep the default LAN_HOST (your host's short name + .local)
 # or set LAN_HOST to the name configured in Avahi.
 unset BASE_URL LISTEN_ADDR
 export LOCAL_MODE=true
 export LAN_PORT=8443
-./bin/tunnelbun</pre>
+./bin/tunnelbun</textarea>
     <p>Use the exact address printed at startup, such as https://tunnelbun.local:8443. If using a custom name, configure
         Avahi's host-name accordingly, then verify it resolves from another device. If mDNS is unavailable, choose a
         reserved LAN IP using LAN_HOST instead (e.g. 192.168.1.50). This changes the issuer, so choose before enrolling
@@ -93,7 +93,7 @@ export LAN_PORT=8443
         CA certificate; on PCs, use the operating system/browser's trusted CA settings. Only install a CA you control
         and trust. Do not bypass browser certificate errors. Some Android apps do not trust user-added roots; the
         official WireGuard tunnel itself does not require this CA.</p>
-    <pre>openssl x509 -in data/tls/ca.crt -noout -fingerprint -sha256</pre>
+    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">openssl x509 -in data/tls/ca.crt -noout -fingerprint -sha256</textarea>
     <p>For a managed Linux node, use the exported public CA with tunnelbunctl join -ca /path/to/ca.crt. The agent saves that
         certificate for future connections. Never distribute authority.json. Back it up privately alongside the identity
         and network state.</p>
@@ -134,7 +134,7 @@ export LAN_PORT=8443
         phone, download a WireGuard configuration; on a different screen, scan the private configuration QR from inside
         WireGuard. These are distinct from the onboarding QR, which opens a browser.</p>
     <h2>Requirements</h2>
-    <pre>sudo apt install qrencode</pre>
+    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">sudo apt install qrencode</textarea>
     <p>Install this on the controller for both types of QR codes. Links and file downloads work without it. A configured
         reachable gateway is necessary for static WireGuard imports; managed Linux agents can join direct meshes. Linux
         activation links prefill the short device code, but the user must still review and approve the device. No native
@@ -178,11 +178,11 @@ export LAN_PORT=8443
         network. Changing a display name does not interrupt connections.</p>
     {{else if eq .Topic "linux"}}<p>Install the built Linux binaries on each host. Native WireGuard, iproute2 and root
         privileges are required for interface configuration.</p>
-    <pre>sudo apt install wireguard-tools iproute2
+    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">sudo apt install wireguard-tools iproute2
 sudo install -m 0755 bin/tunnelbunctl /usr/local/bin/
 sudo tunnelbunctl join -server https://vpn.example.com -network home
 # Approve the code in your browser
-sudo tunnelbunctl up</pre>
+sudo tunnelbunctl up</textarea>
     <p>Use your actual HTTPS controller and network ID. For a reachable host, add <code>-endpoint IP:51820</code> to
         join; use a numeric IP with a UDP port. For a durable service install deploy/tunnelbunctl.service, run systemctl
         daemon-reload and enable it. Use distinct state files, interfaces and UDP ports for multiple instances. Never
@@ -245,8 +245,8 @@ sudo tunnelbunctl up</pre>
         configuration below remains available.</aside>
     <p>A gateway is a trusted Linux hub. Standard WireGuard clients require a reachable hub because automatic NAT
         traversal and opaque relay fallback are not available.</p>
-    <pre>sudo tunnelbunctl join -server https://vpn.example.com -network home -name home-gateway -endpoint 203.0.113.10:51820
-sudo tunnelbunctl up</pre>
+    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">sudo tunnelbunctl join -server https://vpn.example.com -network home -name home-gateway -endpoint 203.0.113.10:51820
+sudo tunnelbunctl up</textarea>
     <p>Replace the example endpoint with a reachable numeric IP. Approve the code, then select this node in Networks →
         your network → Gateways. Optionally advertise a non-overlapping LAN subnet such as 192.168.50.0/24.</p>
     <h2>Forwarding and firewall</h2>
@@ -273,14 +273,14 @@ sudo tunnelbunctl up</pre>
     </aside>
     <p>Tunnelbun sends DNS filtering policy to a gateway running dnsmasq. The supplied timer updates the configuration
         every two minutes. A small bundled domain list is included.</p>
-    <pre>sudo apt install dnsmasq-base dnsutils
+    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">sudo apt install dnsmasq-base dnsutils
 sudo install -d -m 0750 /etc/tunnelbun
 sudo install -m 0755 deploy/tunnelbun-dns-refresh /usr/local/sbin/
 sudo install -m 0644 deploy/tunnelbun-dns*.service deploy/tunnelbun-dns-refresh.timer /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo tunnelbunctl wait-tunnel
 sudo systemctl start tunnelbun-dns-refresh.service
-sudo systemctl enable --now tunnelbun-dns.service tunnelbun-dns-refresh.timer</pre>
+sudo systemctl enable --now tunnelbun-dns.service tunnelbun-dns-refresh.timer</textarea>
     <p>First enable DNS protection and save the gateway in Guided setup. Open Verify or the DNS capability for the generated, gateway-specific instructions (no checkout required). The commands above are the manual alternative from a checkout on the designated gateway. Restrict TCP/UDP 53 to the authorised overlay interfaces; verify the resolver before using it on clients. Add block and allow domains in the network detail page; exceptions
         take precedence. Set optional TUNNELBUN_BLOCKLIST, TUNNELBUN_ALLOWLIST and TUNNELBUN_DNS_UPSTREAM in
         /etc/tunnelbun/dns.env; the default upstream is ordinary DNS to Quad9.</p>
@@ -346,9 +346,9 @@ sudo systemctl enable --now tunnelbun-dns.service tunnelbun-dns-refresh.timer</p
     <h2>Deploy applications</h2>
     <p>For a fresh loopback-only cluster, open <a href="/clusters?host=local&amp;step=configure">Create local cluster</a>. Run the generated script and follow its exact connector commands. VPN enrolment is optional. For an existing cluster, open <a href="/applications">Applications</a> to register a namespace connector, then run the following as your
         normal Kubernetes management user on the machine with kubectl:</p>
-    <pre>kubectl config get-contexts
+    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">kubectl config get-contexts
 python3 deploy/cluster-apps.py setup
-python3 deploy/cluster-apps.py run</pre>
+python3 deploy/cluster-apps.py run</textarea>
     <p>Choose your cluster context and verified controller CA, then use the catalogue to deploy a database, message
         broker or custom container. Use the recommended defaults, search public Docker Hub images and select versions. Supported database templates generate credentials inside Kubernetes. Secrets stay in Kubernetes. Existing connectors can opt in and troubleshoot via the authorised local assistant in Local connection settings. The generated local port-forward commands allow
         access without public endpoints. To publish privately to selected enrolled devices, stop the connector on its enrolled Linux host and run <code>python3 deploy/cluster-apps.py enable-mesh</code>, then run it again. Choose a port and approved devices in Applications. DNS names require the network gateway DNS service. The repository guide
@@ -356,11 +356,11 @@ python3 deploy/cluster-apps.py run</pre>
     <h2>API authentication</h2>
     <p>Register an OIDC public client with the redirect URI required by your kubectl login tool. Example API server
         flags (check your Kubernetes version):</p>
-    <pre>--oidc-issuer-url=https://vpn.example.com
+    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">--oidc-issuer-url=https://vpn.example.com
 --oidc-client-id=kubernetes
 --oidc-username-claim=sub
 --oidc-groups-claim=groups
---oidc-groups-prefix=tunnelbun:</pre>
+--oidc-groups-prefix=tunnelbun:</textarea>
     <p>Create explicit RBAC bindings for approved groups; VPN membership does not automatically grant Kubernetes
         permissions. Use a trusted HTTPS issuer reachable by the API server. See the <a
             href="https://kubernetes.io/docs/reference/access-authn-authz/authentication/#openid-connect-tokens">Kubernetes

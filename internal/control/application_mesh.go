@@ -1,6 +1,8 @@
 package control
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -100,85 +102,88 @@ func meshLeases(d core.Data, c appConnector, zdr bool) []meshLease {
 	return out
 }
 func (s *Server) applicationMeshAction(w http.ResponseWriter, r *http.Request, actor, id, action string) {
-	if err := s.reconcileAccess(); err != nil {
-		apiError(w, err)
+	_, err := s.changeApplicationMesh(actor, id, action, r.PostForm)
+	if err != nil {
+		switch {
+		case errors.Is(err, core.ErrDenied):
+			s.browserProblem(w, r, "Connection unavailable", "The selected connection is no longer active. Refresh Applications and choose an available connection.", "/applications")
+		case errors.Is(err, core.ErrInvalid):
+			http.Error(w, err.Error(), 400)
+		case errors.Is(err, core.ErrConflict):
+			http.Error(w, err.Error(), 409)
+		default:
+			apiError(w, err)
+		}
 		return
+	}
+	http.Redirect(w, r, "/applications?connector="+url.QueryEscape(id), 303)
+}
+
+func (s *Server) changeApplicationMesh(actor, id, action string, form url.Values) (any, error) {
+	if err := s.reconcileAccess(); err != nil {
+		return nil, err
 	}
 	d := s.store.Snapshot()
 	h, ok := d.ExecutionHosts[id]
 	if !ok || h.Revoked {
-		s.browserProblem(w, r, "Connection unavailable", "The selected connection is no longer active. Refresh Applications and choose an available connection.", "/applications")
-		return
+		return nil, core.ErrDenied
 	}
-	name := r.PostForm.Get("name")
+	name := form.Get("name")
 	if !appName.MatchString(name) {
-		fail(w, 400)
-		return
+		return nil, core.ErrInvalid
 	}
-	back := "/applications?connector=" + url.QueryEscape(id)
 	s.apps.mu.Lock()
 	defer s.apps.mu.Unlock()
 	c := s.apps.expire(s.apps.connectors[id], time.Now())
 	if action == "unpublish" {
-		if _, ok := c.Publications[name]; !ok {
-			fail(w, 404)
-			return
+		if p, ok := c.Publications[name]; !ok || (form.Get("uid") != "" && p.UID != form.Get("uid")) {
+			return nil, core.ErrInvalid
 		}
 		if err := s.store.AuditClusterApplication(id, action, name, actor); err != nil {
-			apiError(w, err)
-			return
+			return nil, err
 		}
 		delete(c.Publications, name)
 		s.apps.connectors[id] = c
-		http.Redirect(w, r, back, 303)
-		return
+		return map[string]bool{"saved": true}, nil
 	}
 	if s.settings.ZeroDataRetention || !c.Fresh || !c.Healthy || c.Job != nil {
-		http.Error(w, "A healthy mesh-enabled connector is required in standard retention mode.", 409)
-		return
+		return nil, fmt.Errorf("%w: %s", core.ErrConflict, "A healthy mesh-enabled connector is required in standard retention mode.")
 	}
 	n, ok := meshNode(d, c.MeshNode, c.MeshIP)
 	if !ok {
-		http.Error(w, "Enable mesh access on the connector first.", 409)
-		return
+		return nil, fmt.Errorf("%w: %s", core.ErrConflict, "Enable mesh access on the connector first.")
 	}
-	port, err := strconv.Atoi(r.PostForm.Get("mesh_port"))
+	port, err := strconv.Atoi(form.Get("mesh_port"))
 	if err != nil || port < 1024 || port > 65535 {
-		http.Error(w, "Choose a TCP port between 1024 and 65535.", 400)
-		return
+		return nil, fmt.Errorf("%w: %s", core.ErrInvalid, "Choose a TCP port between 1024 and 65535.")
 	}
 	var app appReport
 	for _, a := range c.Apps {
-		if a.Name == name && a.UID == r.PostForm.Get("uid") {
+		if a.Name == name && a.UID == form.Get("uid") {
 			app = a
 		}
 	}
 	if app.UID == "" || !app.Service || app.Ready == 0 || app.Replicas == 0 {
-		http.Error(w, "Wait for a ready application and refresh.", 409)
-		return
+		return nil, fmt.Errorf("%w: %s", core.ErrConflict, "Wait for a ready application and refresh.")
 	}
-	devices := r.PostForm["device"]
+	devices := form["device"]
 	if len(devices) < 1 || len(devices) > 32 {
-		http.Error(w, "Choose between 1 and 32 enrolled devices.", 400)
-		return
+		return nil, fmt.Errorf("%w: %s", core.ErrInvalid, "Choose between 1 and 32 enrolled devices.")
 	}
 	seen := map[string]bool{}
 	for _, device := range devices {
 		src, ok := d.Nodes[device]
 		if !ok || src.Revoked || src.Network != n.Network || src.ID == n.ID || seen[device] {
-			http.Error(w, "Choose distinct active devices on the host network.", 400)
-			return
+			return nil, fmt.Errorf("%w: %s", core.ErrInvalid, "Choose distinct active devices on the host network.")
 		}
 		seen[device] = true
 	}
 	p := meshPublication{Name: name, UID: app.UID, Node: n.ID, IP: n.IP, Network: n.Network, DNS: name + "." + c.Namespace + ".apps.home.arpa", Port: port, Target: app.Port, Devices: append([]string(nil), devices...)}
 	if len(meshAllowed(d, p)) != len(devices) {
-		http.Error(w, "Network access policy must also allow each selected device to reach this host and port.", 400)
-		return
+		return nil, fmt.Errorf("%w: %s", core.ErrInvalid, "Network access policy must also allow each selected device to reach this host and port.")
 	}
 	if _, exists := c.Publications[name]; !exists && len(c.Publications) >= maxMeshPublications {
-		http.Error(w, "Connector publication limit reached.", 409)
-		return
+		return nil, fmt.Errorf("%w: %s", core.ErrConflict, "Connector publication limit reached.")
 	}
 	for cid, other := range s.apps.connectors {
 		for k, existing := range other.Publications {
@@ -186,26 +191,23 @@ func (s *Server) applicationMeshAction(w http.ResponseWriter, r *http.Request, a
 				continue
 			}
 			if (existing.IP == p.IP && existing.Port == p.Port) || (existing.Network == p.Network && existing.DNS == p.DNS) {
-				http.Error(w, "This mesh port or internal DNS name is already reserved.", 409)
-				return
+				return nil, fmt.Errorf("%w: %s", core.ErrConflict, "This mesh port or internal DNS name is already reserved.")
 			}
 		}
 	}
 	p.ID, err = core.Secret()
 	if err != nil {
-		fail(w, 500)
-		return
+		return nil, err
 	}
 	if err = s.store.AuditClusterApplication(id, action, name, actor); err != nil {
-		apiError(w, err)
-		return
+		return nil, err
 	}
 	if c.Publications == nil {
 		c.Publications = map[string]meshPublication{}
 	}
 	c.Publications[name] = p
 	s.apps.connectors[id] = c
-	http.Redirect(w, r, back, 303)
+	return map[string]any{"saved": true, "dns": p.DNS, "ip": p.IP, "port": p.Port, "ready": false}, nil
 }
 
 func (s *Server) applicationDNS(network string) []core.ApplicationDNSRecord {

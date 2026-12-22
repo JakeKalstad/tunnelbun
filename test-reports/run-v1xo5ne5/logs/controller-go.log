@@ -1,0 +1,18 @@
+ok  	tunnelbun/cmd/tunnelbun	3.178s
+?   	tunnelbun/cmd/tunnelbunctl	[no test files]
+ok  	tunnelbun/integrations/dbdrivers	0.926s
+ok  	tunnelbun/internal/agent	0.154s
+?   	tunnelbun/internal/buildinfo	[no test files]
+ok  	tunnelbun/internal/control	19.949s
+ok  	tunnelbun/internal/core	1.275s
+ok  	tunnelbun/internal/discovery	(cached)
+ok  	tunnelbun/internal/dnsfilter	0.016s
+ok  	tunnelbun/internal/identity	8.133s
+ok  	tunnelbun/internal/localtls	0.048s
+ok  	tunnelbun/internal/mobilepush	(cached)
+?   	tunnelbun/internal/persistence	[no test files]
+ok  	tunnelbun/internal/relational	(cached)
+ok  	tunnelbun/internal/rtcice	0.004s
+ok  	tunnelbun/internal/telemetry	(cached)
+?   	tunnelbun/internal/testfixture	[no test files]
+ok  	tunnelbun/pkg/tunnelbunclient	0.026s

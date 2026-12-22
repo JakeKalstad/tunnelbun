@@ -1,0 +1,46 @@
+# github.com/mattn/go-sqlite3
+sqlite3-binding.c: In function ‘sqlite3ShadowTableName’:
+sqlite3-binding.c:125566:9: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+125566 |   zTail = strrchr(zName, '_');
+       |         ^
+sqlite3-binding.c: In function ‘unistrFunc’:
+sqlite3-binding.c:131584:15: warning: initialization discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+131584 |     char *z = strchr(&zIn[i],'\\');
+       |               ^~~~~~
+ok  	tunnelbun/cmd/tunnelbun	3.071s
+?   	tunnelbun/cmd/tunnelbunctl	[no test files]
+ok  	tunnelbun/integrations/dbdrivers	0.863s
+ok  	tunnelbun/internal/agent	0.135s
+?   	tunnelbun/internal/buildinfo	[no test files]
+--- FAIL: TestAIGPUToInferenceLauncher (4.56s)
+    --- FAIL: TestAIGPUToInferenceLauncher/standard (1.75s)
+        ai_recovery_test.go:112: launcher failed: exit status 1
+            [1/5] Cluster identity checked; checking GPU and storage prerequisites
+            [2/5] Checking GPU runtime and available VRAM
+            GPU verification passed. Continuing to model staging.
+            [3/5] Downloading the pinned model (may take a while)
+            Model staging Job created.
+            [4/5] Starting vLLM and Pipkin
+            Workspace storage could not be verified or created safely; existing resources kept.
+    --- FAIL: TestAIGPUToInferenceLauncher/zdr (2.77s)
+        ai_recovery_test.go:112: launcher failed: exit status 1
+            Resuming the existing workspace; verified checkpoints will be reused.
+            [3/5] Downloading the pinned model (may take a while)
+            Model staging Job created.
+            [4/5] Starting isolated ZDR session
+            Inference readiness failed: status-unavailable
+FAIL
+FAIL	tunnelbun/internal/control	18.952s
+ok  	tunnelbun/internal/core	1.398s
+ok  	tunnelbun/internal/discovery	0.009s
+ok  	tunnelbun/internal/dnsfilter	0.024s
+ok  	tunnelbun/internal/identity	6.238s
+ok  	tunnelbun/internal/localtls	0.051s
+ok  	tunnelbun/internal/mobilepush	0.009s
+?   	tunnelbun/internal/persistence	[no test files]
+ok  	tunnelbun/internal/relational	0.011s
+ok  	tunnelbun/internal/rtcice	0.013s
+ok  	tunnelbun/internal/telemetry	0.014s
+?   	tunnelbun/internal/testfixture	[no test files]
+ok  	tunnelbun/pkg/tunnelbunclient	0.034s
+FAIL

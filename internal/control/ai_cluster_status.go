@@ -23,9 +23,11 @@ type aiControlJob struct {
 	Action    string `json:"action"`
 }
 type aiWatch struct {
-	Namespace string
-	Status    aiStatus
-	Seen      time.Time
+	Namespace       string
+	RecoveryCommand string
+	RemovalCommand  string
+	Status          aiStatus
+	Seen            time.Time
 }
 
 func (w aiWatch) Fresh() bool { return !w.Seen.IsZero() && time.Since(w.Seen) < appFresh }
@@ -35,9 +37,15 @@ func (w aiWatch) Message() string {
 	}
 	switch w.Status.Phase {
 	case "unavailable":
-		return "Waiting for deployment or scoped Kubernetes permissions"
+		return "Kubernetes status could not be retrieved. Check the connector connection and refresh."
+	case "permission_denied":
+		return "Connector lacks permission to inspect a managed workload. Review workspace permissions; do not recreate the workspace."
 	case "gpu":
 		return "Checking GPU runtime and memory"
+	case "gpu_complete":
+		return "GPU check passed. If the launcher exited, use the recovery action below."
+	case "download_complete":
+		return "Model download completed. If the launcher exited, use the recovery action below."
 	case "download":
 		return "Downloading model weights"
 	case "starting":
@@ -47,7 +55,7 @@ func (w aiWatch) Message() string {
 	case "paused":
 		return "Standard workspace stopped"
 	case "failed":
-		return "Kubernetes reports a failed Job; inspect locally"
+		return "Kubernetes reports a failed workload; inspect locally"
 	case "empty":
 		return "No active workload reported; model storage may remain"
 	default:
@@ -59,7 +67,7 @@ func validAIStatus(p aiStatus) bool {
 		return false
 	}
 	switch p.Phase {
-	case "unavailable", "gpu", "download", "starting", "ready", "paused", "failed", "empty", "waiting":
+	case "unavailable", "permission_denied", "gpu", "gpu_complete", "download_complete", "download", "starting", "ready", "paused", "failed", "empty", "waiting":
 		return true
 	}
 	return false
@@ -99,83 +107,12 @@ func (s *Server) aiWatchAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, ns, action := r.PostForm.Get("connector"), r.PostForm.Get("namespace"), r.PostForm.Get("action")
-	if !labelName.MatchString(ns) || ns == "default" || strings.HasPrefix(ns, "kube-") {
-		fail(w, 400)
+	_, e := s.changeAIWorkspace(id, ns, action, sess.Username, r.PostForm.Get("confirm_forget"))
+	if e != nil {
+		apiError(w, e)
 		return
 	}
-	d := s.store.Snapshot()
-	h, ok := d.ExecutionHosts[id]
-	if !ok || h.Revoked || !strings.HasPrefix(h.Name, "kube-") {
-		fail(w, 404)
-		return
-	}
-	s.apps.mu.Lock()
-	defer s.apps.mu.Unlock()
-	c := s.apps.expire(s.apps.connectors[id], time.Now())
-	restoreAIWatches(&c, s.store.AIWorkspaceNames(id))
-	if action != "forget" && (c.ID != id || !c.Fresh || !c.Healthy || ns == c.Namespace || ns == c.Namespace+"-control") {
-		fail(w, 409)
-		return
-	}
-	if c.AIWatches == nil {
-		c.AIWatches = map[string]aiWatch{}
-	}
-	switch action {
-	case "watch":
-		if _, ok := c.AIWatches[ns]; !ok {
-			if len(c.AIWatches) >= 8 {
-				fail(w, 409)
-				return
-			}
-			if e := s.store.SetAIWorkspace(id, ns, sess.Username, true); e != nil {
-				apiError(w, e)
-				return
-			}
-			c.AIWatches[ns] = aiWatch{Namespace: ns}
-		}
-	case "forget":
-		if c.AIJob != nil && c.AIJob.Namespace == ns {
-			fail(w, 409)
-			return
-		}
-		if _, exists := c.AIWatches[ns]; exists {
-			if e := s.store.SetAIWorkspace(id, ns, sess.Username, false); e != nil {
-				apiError(w, e)
-				return
-			}
-			delete(c.AIWatches, ns)
-		}
-	case "stop", "resume":
-		watched, ok := c.AIWatches[ns]
-		if !ok || !watched.Fresh() || watched.Status.Phase == "unavailable" || watched.Status.Phase == "empty" || c.AIJob != nil {
-			fail(w, 409)
-			return
-		}
-		if action == "resume" && (s.settings.ZeroDataRetention || watched.Status.Mode != "standard" || watched.Status.Phase != "paused") {
-			s.browserProblem(w, r, "Resume unavailable", "The workspace is not eligible to resume under the current retention policy or deployment state. Review the Private AI status.", "/quickstart-ai")
-			return
-		}
-		if e := s.store.AuditClusterApplication(id, "ai-"+action, ns, sess.Username); e != nil {
-			apiError(w, e)
-			return
-		}
-		secret, e := core.Secret()
-		if e != nil {
-			fail(w, 500)
-			return
-		}
-		c.AIJob = &aiControlJob{ID: secret, Namespace: ns, Action: action}
-		c.AIJobTime = time.Now()
-		c.AIDelivered = false
-		c.AILastResult = "Lifecycle operation queued."
-	default:
-		fail(w, 400)
-		return
-	}
-	if s.apps.connectors == nil {
-		s.apps.connectors = map[string]appConnector{}
-	}
-	s.apps.connectors[id] = c
+
 	q := url.Values{"guided": {"1"}, "connector": {id}, "manage": {ns}}
 	if action == "forget" {
 		q.Del("manage")
@@ -235,4 +172,81 @@ func restoreAIWatches(c *appConnector, names []string) {
 		next[ns] = w
 	}
 	c.AIWatches = next
+}
+
+// changeAIWorkspace preserves the same status, retention and ownership gates
+// for browser and automation clients.
+func (s *Server) changeAIWorkspace(id, ns, action, actor, confirm string) (any, error) {
+	if !labelName.MatchString(ns) || ns == "default" || strings.HasPrefix(ns, "kube-") {
+		return nil, core.ErrInvalid
+	}
+	d := s.store.Snapshot()
+	h, ok := d.ExecutionHosts[id]
+	if !ok || h.Revoked || !strings.HasPrefix(h.Name, "kube-") {
+		return nil, core.ErrDenied
+	}
+	s.apps.mu.Lock()
+	defer s.apps.mu.Unlock()
+	c := s.apps.expire(s.apps.connectors[id], time.Now())
+	restoreAIWatches(&c, s.store.AIWorkspaceNames(id))
+	if action != "forget" && (c.ID != id || !c.Fresh || !c.Healthy || ns == c.Namespace || ns == c.Namespace+"-control") {
+		return nil, core.ErrConflict
+	}
+	if c.AIWatches == nil {
+		c.AIWatches = map[string]aiWatch{}
+	}
+	switch action {
+	case "watch":
+		if _, ok := c.AIWatches[ns]; !ok {
+			if len(c.AIWatches) >= 8 {
+				return nil, core.ErrConflict
+			}
+			if e := s.store.SetAIWorkspace(id, ns, actor, true); e != nil {
+				return nil, e
+			}
+			c.AIWatches[ns] = aiWatch{Namespace: ns}
+		}
+	case "forget":
+		if confirm != ns {
+			return nil, core.ErrInvalid
+		}
+		if c.AIJob != nil && c.AIJob.Namespace == ns {
+			return nil, core.ErrConflict
+		}
+		if _, exists := c.AIWatches[ns]; exists {
+			if e := s.store.SetAIWorkspace(id, ns, actor, false); e != nil {
+				return nil, e
+			}
+			delete(c.AIWatches, ns)
+		}
+	case "stop", "resume":
+		watched, ok := c.AIWatches[ns]
+		if !ok || !watched.Fresh() || watched.Status.Phase == "unavailable" || watched.Status.Phase == "permission_denied" || watched.Status.Phase == "empty" || c.AIJob != nil {
+			return nil, core.ErrConflict
+		}
+		if action == "resume" && (s.settings.ZeroDataRetention || watched.Status.Mode != "standard" || watched.Status.Phase != "paused") {
+			return nil, core.ErrDenied
+		}
+		if e := s.store.AuditClusterApplication(id, "ai-"+action, ns, actor); e != nil {
+			return nil, e
+		}
+		secret, e := core.Secret()
+		if e != nil {
+			return nil, e
+		}
+		c.AIJob = &aiControlJob{ID: secret, Namespace: ns, Action: action}
+		c.AIJobTime = time.Now()
+		c.AIDelivered = false
+		c.AILastResult = "Lifecycle operation queued."
+	default:
+		return nil, core.ErrInvalid
+	}
+	if s.apps.connectors == nil {
+		s.apps.connectors = map[string]appConnector{}
+	}
+	s.apps.connectors[id] = c
+	if action == "stop" || action == "resume" {
+		return map[string]any{"queued": true, "job_id": c.AIJob.ID, "connector": id, "namespace": ns, "action": action}, nil
+	}
+	return map[string]bool{"saved": true}, nil
 }

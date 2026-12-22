@@ -218,7 +218,7 @@
                             TX</small><strong>{{$p.TX}}</strong></span></div>{{end}}</div>
         </div>{{if not .Revoked}}
         {{if eq .Owner $.User}}<p><a class="button quiet" href="/rtc?device={{.ID}}">Open inbox &amp; calls</a></p>{{end}}
-        {{if $.Admin}}<p><a class="button quiet" href="/rtc?contact={{.ID}}">Message or call device</a></p>{{end}}
+        {{if $.Admin}}{{range index $.ComputeByDevice .ID}}<p>Compute host: <a href="/applications?connector={{.ID}}">{{.Name}} · {{.Namespace}}</a></p>{{end}}<p><a class="button quiet" href="/rtc?contact={{.ID}}">Message or call device</a></p>{{end}}
         <details class="device-actions">
             <summary>Manage device</summary>
             <p>Revocation removes network access on managed peers’ next successful sync. Revoking a gateway can disrupt

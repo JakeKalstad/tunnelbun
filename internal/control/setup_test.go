@@ -93,7 +93,7 @@ func TestGuidedSetup(t *testing.T) {
 			t.Fatal("missing", s, w.Code, body)
 		}
 	}
-	if strings.Contains(body, "<script") {
+	if unexpectedScript(body) {
 		t.Fatal("JS added")
 	}
 	if w = call("GET", path+"&download=install", nil); w.Code != 200 {
@@ -242,4 +242,10 @@ func syntax(t *testing.T, s string) {
 	if out, e := cmd.CombinedOutput(); e != nil {
 		t.Fatal(e, string(out), s)
 	}
+}
+
+// Copy buttons are the only reviewed optional enhancement to server-rendered
+// commands. Reject any other or inline script on these pages.
+func unexpectedScript(body string) bool {
+	return strings.Contains(strings.ReplaceAll(body, `<script src="/copy-command.js" defer></script>`, ""), "<script")
 }

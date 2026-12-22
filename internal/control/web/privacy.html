@@ -12,9 +12,9 @@
         <h2>Zero data retention (ZDR)</h2>
         <p>Disable controller trace export, stored device inbox access, background Web Push and DNS observations. Previously stored inbox bodies are not exposed in ZDR mode; ordinary expiration cleanup still applies. Updated gateways stop writing query logs when their resolver configuration refreshes. Choose ZDR for new AI workloads to disable output logs, disable swap, use temporary memory-backed storage, restrict vLLM network access, and activate native Pipkin retention.</p>
         <p>On the controller, edit the existing configuration:</p>
-        <pre>sudoedit /etc/tunnelbun/control.env</pre>
+        <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">sudoedit /etc/tunnelbun/control.env</textarea>
         <p>Set <code>TUNNELBUN_RETENTION=zdr</code> (or <code>standard</code> to restore ordinary operation), then run:</p>
-        <pre>sudo systemctl restart tunnelbun.service</pre>
+        <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">sudo systemctl restart tunnelbun.service</textarea>
         <p>Upgrade each gateway, then set <code>TUNNELBUN_RETENTION=zdr</code> in <code>/etc/tunnelbun/dns.env</code> for local fail-closed enforcement and run <code>sudo systemctl start tunnelbun-dns-refresh.service</code>. Confirm its resolver configuration contains no log-queries directive.</p>
     </article>
 </div>

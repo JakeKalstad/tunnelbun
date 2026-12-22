@@ -1,0 +1,97 @@
+.........Model staging Job created.
+Continuing the existing model staging Job.
+Continuing the existing model staging Job.
+..Continuing the existing model staging Job.
+..Resuming the existing workspace; verified checkpoints will be reused.
+...............gpg: keybox '/home/jake/dev/tunnelbun/test-reports/run-5ig5u711/fixture-home/controller-python/tunnelbun-gpg-jarl_olw/pubring.kbx' created
+gpg: keybox '/home/jake/dev/tunnelbun/test-reports/run-5ig5u711/fixture-home/controller-python/tunnelbun-gpg-dnys8_qr/pubring.kbx' created
+gpg: AES256.CFB encrypted data
+gpg: encrypted with 1 passphrase
+gpg: keybox '/home/jake/dev/tunnelbun/test-reports/run-5ig5u711/fixture-home/controller-python/tunnelbun-gpg-ws9mfrjn/pubring.kbx' created
+gpg: AES256.CFB encrypted data
+gpg: block_filter 0x000063510522d510: read error (size=61119,a->size=394)
+gpg: block_filter: pending bytes!
+.........................Private application listener unavailable; verify interface, port and Kubernetes permissions.
+..Refreshed the previously authorised connector service (if running).
+............Controller: https://controller.local
+Controller CA: /home/jake/dev/tunnelbun/test-reports/run-5ig5u711/fixture-home/controller-python/tmpd2jlvo0p/ca.crt
+Create dedicated namespaces tb-0f007385b6f9d4b7eeb27486 and tb-0f007385b6f9d4b7eeb27486-control in kind-dev
+Create restricted workload permissions and local renewable credentials.
+Also grant read-only GPU node inventory (no workload or admin privileges).
+..Controller: https://controller.local
+Controller CA: /home/jake/dev/tunnelbun/test-reports/run-5ig5u711/fixture-home/controller-python/tmp0esoldzx/ca.crt
+Create dedicated namespaces tb-apps-2 and tb-apps-2-control in kind-dev
+Create restricted workload permissions and local renewable credentials.
+Also grant read-only GPU node inventory (no workload or admin privileges).
+...Checking local Docker and existing cluster names.
+Checking kernel BPF compatibility (read-only).
+Preparing NVIDIA container access.
+Checking Minikube installation and profiles.
+Kubernetes NVIDIA GPUs: 1 registered; 1 on 1 ready uncordoned node(s).
+GPU cluster ready. Open Private AI in Tunnelbun, choose Connect a cluster, register it and use these commands.
+Use the connection-specific command from the Tunnelbun dashboard; do not register a second connector.
+Before running the reviewed Private AI launch command, select this same kubeconfig:
+export KUBECONFIG=/home/jake/dev/tunnelbun/test-reports/run-5ig5u711/fixture-home/controller-python/tmpquvgy1be/.kube/tunnelbun-ai-lab.config
+Choose the new cluster in Private AI. Runtime, CNI and retention controls must still pass its separate scheduled preflight.
+....Checking local Docker and existing cluster names.
+.Checking local Docker and existing cluster names.
+Checking kernel BPF compatibility (read-only).
+....Checking local Docker and existing cluster names.
+Checking kernel BPF compatibility (read-only).
+Preparing NVIDIA container access.
+Checking Minikube installation and profiles.
+Kubernetes NVIDIA GPUs: 1 registered; 1 on 1 ready uncordoned node(s).
+GPU cluster ready. Open Private AI in Tunnelbun, choose Connect a cluster, register it and use these commands.
+Use the connection-specific command from the Tunnelbun dashboard; do not register a second connector.
+Before running the reviewed Private AI launch command, select this same kubeconfig:
+export KUBECONFIG=/home/jake/dev/tunnelbun/test-reports/run-5ig5u711/fixture-home/controller-python/tmpkwozdpeb/.kube/tunnelbun-ai-lab.config
+Choose the new cluster in Private AI. Runtime, CNI and retention controls must still pass its separate scheduled preflight.
+....Allow this connector to list Kubernetes node resources (read-only). Only aggregate GPU counts are sent to Tunnelbun.
+.Installed missing NVIDIA repository keyring.
+NVIDIA repository ready; refreshing apt indexes.
+.Installed missing NVIDIA stable repository source.
+NVIDIA repository ready; refreshing apt indexes.
+....Checking read-only kernel BPF setting with sudo (no settings are changed).
+Checking read-only kernel BPF setting with sudo (no settings are changed).
+..........s........................................................................Made the local Tunnelbun configuration directory private (0700).
+.............................Workspace namespace already absent. You may stop tracking it.
+.Removal requested; PVCs and Secrets retained.
+...This deletes ALL resources in ai-test including model PVCs and workspace data. Stop the original launcher first.
+.Workspace deletion already pending; checking progress.
+...This deletes ALL resources in ai-test including model PVCs and workspace data. Stop the original launcher first.
+Namespace deletion requested.
+Confirmed removed: namespace ai-test
+Stop tracking only after namespace removal is confirmed.
+.This deletes ALL resources in ai-test including model PVCs and workspace data. Stop the original launcher first.
+Namespace deletion requested.
+.This deletes ALL resources in ai-test including model PVCs and workspace data. Stop the original launcher first.
+Namespace deletion requested.
+Stop tracking only after namespace removal is confirmed.
+.s.s.................Delete GPU profile tunnelbun-gpu
+.Remove orphaned GPU configuration tunnelbun-gpu
+Remove /home/jake/dev/tunnelbun/test-reports/run-5ig5u711/fixture-home/controller-python/tmpw_ytqg_g/.kube/tunnelbun-tunnelbun-gpu.config
+.Remove /home/jake/dev/tunnelbun/test-reports/run-5ig5u711/fixture-home/controller-python/tmp8kxplavu/data
+Remove /home/jake/dev/tunnelbun/test-reports/run-5ig5u711/fixture-home/controller-python/tmp8kxplavu/owned
+.Stop tunnelbun-backup.timer
+Stop tunnelbun-backup.service
+Stop tunnelbun-execution-host.timer
+Stop tunnelbun-execution-host.service
+Stop tunnelbun-cluster-report.timer
+Stop tunnelbun-cluster-report.service
+Stop tunnelbun-turn.service
+Stop tunnelbun-mdns-overlay.service
+Stop tunnelbun-dns-refresh.timer
+Stop tunnelbun-dns-refresh.service
+Stop tunnelbun-dns.service
+Stop tunnelbunctl.service
+Stop tunnelbun.service
+Delete owned WireGuard interface bun0
+Delete owned firewall table inet tunnelbun_0123456789abcdef
+Reset complete. Source and Git history retained. Shared packages, unrelated clusters, and live global sysctls retained.
+Forget old WireGuard profiles and remove old CA trust from phones/browsers before re-enrolling.
+..Stop tunnelbun-backup.timer
+....
+----------------------------------------------------------------------
+Ran 243 tests in 9.650s
+
+OK (skipped=3)

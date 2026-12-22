@@ -14,13 +14,13 @@
     <article>
         <p class="eyebrow">Operate the network</p>
         <h2>API &amp; MCP</h2>
-        <p>Grant revocable access to one network. Read-only is the default.</p><code>{{.Issuer}}/mcp</code>
+        <p>Grant revocable access to one network, or explicitly grant controller-wide access. Read-only is the default.</p><code>{{.Issuer}}/mcp</code>
         <p><code>{{.Issuer}}/api/v1/automation/</code></p>
     </article>
 </div>{{if .Secret}}<section class="notice">
     <h2>Save your access key now</h2>
     <p>Shown only once. Store in a secret manager, not prompts or logs.</p>
-    <pre>{{.Secret}}</pre>
+    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.Secret}}</textarea>
     <p>Authorization: <code>Bearer YOUR_KEY</code>.</p>
 </section>{{end}}<div class="cards">
     <article>
@@ -31,13 +31,15 @@
                     name="scope">
                     <option value="read">Read only</option>
                     <option value="devices">Read + enrol/revoke own static devices</option>{{if .Admin}}<option
-                        value="network">Network operator · devices + DNS policy</option>{{end}}
+                        value="network">Network operator · devices + DNS policy</option>
+                    <option value="controller-read">Controller-wide read only · all networks, compute, identity</option>
+                    <option value="controller">Controller-wide operator · all networks and compute lifecycle</option>{{end}}
                 </select></label><label>Expires<select name="days">
                     <option value="1">1 day</option>
                     <option value="7">7 days</option>
                     <option value="30">30 days</option>
                 </select></label>
-            <p class="muted">Changing your password or account permissions invalidates existing keys. Reissue them when
+            <p class="muted">Controller-wide keys can access resources outside the selected network; the selected network is their revocation anchor. Operator keys can change connectivity and workloads. Grant only to trusted automation. Changing your password or account permissions invalidates existing keys. Reissue them when
                 necessary.</p><button>Create key</button>
         </form>{{else}}<p>No authorised networks. Ask your administrator to grant access first.</p>{{end}}
     </article>
@@ -101,6 +103,5 @@
         Configure the private CA in your client. A scoped OpenAPI document is available at
         <code>{{.Issuer}}/api/v1/automation/openapi.json</code>; Prometheus gauges are at
         <code>{{.Issuer}}/api/v1/automation/metrics</code>. Both require a bearer key.</p>
-    <p>Tools: network_status, list_devices, cluster_inventory, dns_policy. Optional: enroll_device (name, public_key),
-        revoke_device (id, confirm). Network operators may also set_dns_policy (block, allow, confirm).</p>
+    <p>Discover the exact tools and argument schemas for your key at <code>{{.Issuer}}/api/v1/automation/tools</code> or MCP <code>tools/list</code>. Controller-wide operator access is separate from legacy network scopes. Local pairing and privileged host actions still require approval.</p>
 </details>{{template "foot" .Layout}}

@@ -65,7 +65,7 @@ The installer copies the DSN into the service-owned private state directory and 
 
 ## Backup and recovery
 
-For the standard installed controller, stop `tunnelbun` before the default offline backup. SQLite snapshots validate schema 4, integrity, foreign keys, repository sentinels, active signing key and the installation ID. PostgreSQL snapshots use `pg_dump --format=custom`, the matching local installation marker, CA and configuration. PostgreSQL needs libpq and compatible `psql`, `pg_dump`, and `pg_restore` executables. Its default DSN file is `/var/lib/tunnelbun/database-dsn`; the CLI accepts a private `--dsn-file` override. The DSN itself is not archived as a separate file. Use a dedicated database, with no unrelated schemas or concurrent writers. The controller's local lock is not a remote backup lock.
+For the standard installed controller, stop `tunnelbun` before the default offline backup. SQLite snapshots validate schema 4 or 5, integrity, foreign keys, repository sentinels, active signing key and the installation ID. PostgreSQL snapshots use `pg_dump --format=custom`, the matching local installation marker, CA and configuration. PostgreSQL needs libpq and compatible `psql`, `pg_dump`, and `pg_restore` executables. Its default DSN file is `/var/lib/tunnelbun/database-dsn`; the CLI accepts a private `--dsn-file` override. The DSN itself is not archived as a separate file. Use a dedicated database, with no unrelated schemas or concurrent writers. The controller's local lock is not a remote backup lock.
 
 ```sh
 # Stop the installed controller first (SQLite or PostgreSQL).

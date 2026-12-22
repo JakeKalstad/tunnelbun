@@ -66,7 +66,7 @@ def verify_database(path, marker):
     try:
         with contextlib.closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro&immutable=1', uri=True)) as db:
             db.execute('PRAGMA trusted_schema=OFF')
-            if db.execute('SELECT version FROM tunnelbun_schema').fetchall() != [(4,)] or db.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
+            if db.execute('SELECT version FROM tunnelbun_schema').fetchall() not in ([(4,)], [(5,)]) or db.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
                 raise ValueError('Invalid relational SQLite schema or integrity check')
             if db.execute('PRAGMA foreign_key_check').fetchall():
                 raise ValueError('Invalid relational references')
@@ -172,7 +172,7 @@ def limit_dump():
 
 
 def verify_postgres(env, marker):
-    q = "SELECT (SELECT version FROM tunnelbun_schema)=4 AND (SELECT instance FROM controller_installation WHERE id=1) = :'instance' AND (SELECT count(*) FROM signing_keys WHERE active)=1 AND (SELECT count(*) FROM network_repository_state WHERE id=1)=1 AND (SELECT count(*) FROM identity_repository_state WHERE id=1)=1 AND (SELECT count(*) FROM identity_policy WHERE id=1)=1 AND (SELECT count(*) FROM audit_cursor WHERE id=1)=1 AND (SELECT last_id FROM audit_cursor WHERE id=1)=(SELECT COALESCE(MAX(id),0) FROM audit_events) AND (SELECT last_id FROM audit_cursor WHERE id=1)=(SELECT count(*) FROM audit_events) AND NOT EXISTS (SELECT 1 FROM audit_events WHERE id<=0) AND NOT EXISTS (SELECT source FROM audit_events GROUP BY source HAVING MIN(sequence)<>1 OR MAX(sequence)<>COUNT(*) OR source NOT IN ('network','identity'));"
+    q = "SELECT (SELECT version FROM tunnelbun_schema) IN (4,5) AND (SELECT instance FROM controller_installation WHERE id=1) = :'instance' AND (SELECT count(*) FROM signing_keys WHERE active)=1 AND (SELECT count(*) FROM network_repository_state WHERE id=1)=1 AND (SELECT count(*) FROM identity_repository_state WHERE id=1)=1 AND (SELECT count(*) FROM identity_policy WHERE id=1)=1 AND (SELECT count(*) FROM audit_cursor WHERE id=1)=1 AND (SELECT last_id FROM audit_cursor WHERE id=1)=(SELECT COALESCE(MAX(id),0) FROM audit_events) AND (SELECT last_id FROM audit_cursor WHERE id=1)=(SELECT count(*) FROM audit_events) AND NOT EXISTS (SELECT 1 FROM audit_events WHERE id<=0) AND NOT EXISTS (SELECT source FROM audit_events GROUP BY source HAVING MIN(sequence)<>1 OR MAX(sequence)<>COUNT(*) OR source NOT IN ('network','identity'));"
     result = pg_run(['psql', '-X', '-w', '--dbname=service=tunnelbun_backup', '-At', '-v', 'ON_ERROR_STOP=1', '-v', 'instance='+marker['instance']], env,
                     input=q.encode(), stdout=subprocess.PIPE)
     if result.stdout.strip() != b't':

@@ -64,16 +64,16 @@
     {{if eq .Target "network"}}
         <p>Paste this block on the execution host. It downloads the pinned public model into a dedicated read-only application asset, then creates the persistent restricted workload using the selected VPN profile. The initial download uses ordinary host internet access; inference runs offline in the VPN namespace. Review model size, license and compatibility first.</p>
     {{else if eq .Retention "zdr"}}<p>Run this block on the trusted Kubernetes management machine. The pinned model is staged first, then vLLM and Pipkin run together in one temporary, network-isolated GPU Job. Only a loopback port-forward is exposed; the session expires within eight hours. The Job uses tmpfs and the native Pipkin preflight. Verify node retention and the enforcing CNI before sensitive use.</p>{{else}}<p>Paste this block on a trusted machine that can access the correct cluster. It downloads the exact model revision into the PVC using a temporary GPU-free job, creates the two deployments and private model service in the chosen namespace, waits for rollout and opens a local port-forward. The staging job needs DNS and HTTPS egress and a compatible image containing hf. The inference and Pipkin pods are restricted; network policies require an enforcing CNI. No public load balancer or host port is created. Use dedicated namespaces and review image trust.</p>{{end}}
-    <pre>{{.Script}}</pre>
+    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.Script}}</textarea>
     {{if .PipkinScript}}
     <h3>4. Connect Pipkin on the allowed mesh client</h3>
     <p>Verify the model endpoint:</p>
-    <pre>curl --noproxy '*' --fail {{.ClientURL}}/models</pre>
+    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">curl --noproxy '*' --fail {{.ClientURL}}/models</textarea>
     <p>Run this second block on the allowed client. It uses your installed Pipkin, or builds the selected Git commit from the <a href="https://github.com/JakeKalstad/pipkin">official repository</a>, starts the loopback UI without inheriting provider keys or tracing variables. {{if eq .Retention "zdr"}}Install the standalone Pipkin ZDR release first; older builds are rejected.{{else}}Uses a separate configuration and workspace.{{end}}</p>
-    <pre>{{.PipkinScript}}</pre>
-    {{if .PipkinConfig}}<details><summary>Provider configuration</summary><pre>{{.PipkinConfig}}</pre></details>{{end}}
+    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.PipkinScript}}</textarea>
+    {{if .PipkinConfig}}<details><summary>Provider configuration</summary><textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.PipkinConfig}}</textarea></details>{{end}}
     <p>Open http://127.0.0.1:8787 on that client. {{if eq .Retention "zdr"}}The launcher requires the ZDR-enabled Pipkin build, creates a zero-swap systemd scope, checks its native policy and verifies that the selected model is being served. The current directory is read-only input; chats and reviews are held in Pipkin's private RAM-backed session. No saved config is imported. Host-side model verification is still required.{{else}}Standard mode retains its separate workspace and configuration.{{end}}</p>
-    {{else}}<p>With the port-forward running, open http://127.0.0.1:8787 locally. {{if eq .Retention "zdr"}}The ZDR session uses only local inference and a temporary workspace. Stop the port-forward to retire the Job; confirm the Pod and its tmpfs volumes are gone.{{else}}Pipkin uses the internal model service. Kubernetes and Pipkin retain operational or application data according to their own settings.{{end}}</p>{{end}}
+    {{else}}<p>With the port-forward running, open http://127.0.0.1:8787 locally. {{if eq .Retention "zdr"}}The ZDR session uses only local inference and a temporary workspace. Stop the port-forward to retire the Job; confirm the Pod and its tmpfs volumes are gone.{{else}}Pipkin uses the internal model service and dedicated 5 GiB persistent workspace storage. Deleting the namespace deletes its claim; export important data first.{{end}}</p>{{end}}
     <p><a href="/agents">Manage approved managed workloads</a> · <a href="/privacy">Review retention limits</a></p>
 </section>
 {{end}}

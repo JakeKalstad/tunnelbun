@@ -2566,3 +2566,16 @@ button:not(.quiet):not(.danger):hover,
 .mobile-menu .nav-group {
     grid-column: 1 / -1;
 }
+
+/* Commands remain selectable even without clipboard JavaScript. */
+textarea.copy-command {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 5rem;
+    resize: vertical;
+    font-family: monospace;
+    white-space: pre;
+    overflow: auto;
+}
+.copy-command-button { margin-block: .4rem; }

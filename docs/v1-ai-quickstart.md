@@ -113,12 +113,11 @@ The ZDR Job has an eight-hour absolute deadline, no retries, and TTL cleanup
 after termination. Exiting the port-forward requests Job/Pod removal; if
 deletion fails, network isolation is retained for manual cleanup. Public model
 weights remain on the model PVC. The Pod starts with an empty temporary
-workspace, suitable for free prompts; access to source requires a separate
-reviewed read-only mount. The inference deployment itself does not create clusters or configure distributed inference.
+workspace. Use the current Pipkin release to import ZIPs, files or directories, apply approved changes within its private session, and explicitly download files to your device before retirement. No persistent workspace PVC is attached to ZDR. The inference deployment itself does not create clusters or configure distributed inference.
 
 **Standard:** the existing two-Deployment path uses a private model Service
 and network policies, with a localhost port-forward to Pipkin. It retains
-normal application state as configured.
+workspace files, Pipkin configuration, reviews, and conversations in a separate 5 GiB ReadWriteOnce claim named `tunnelbun-workspace`. The model PVC is unchanged. The Pipkin Deployment uses Recreate to avoid two replicas writing the same claim during release changes. Stopping or replacing the pod preserves this claim; deleting the namespace removes it (the storage class reclaim policy also determines the underlying volume lifetime).
 
 The Kubernetes manifest is an implementation of the controls, not a
 certification. Live validation requires a trusted CNI that enforces
@@ -200,7 +199,40 @@ retained. For vLLM option details see the
 5. Review the deployment, confirm the pinned inputs, and run the generated script with the correct local kubeconfig. It verifies the exact reported API URL and TLS configuration, creates a new restricted namespace and storage claim, checks the GPU runtime, downloads the model, and starts the applications. It will not overwrite an existing namespace. Model files persist on the PVC. Namespace/PVC creation remains an explicitly local administrative operation, not a controller-side cluster-admin action.
 6. Click **Track live deployment status** before running the script, or enter the namespace under **Manage a deployed AI workspace** later. The script installs a named-resource Role/RoleBinding for the existing connector service account. The connector reports only the bounded phase and mode, not logs or application data. Refresh the dashboard to see actual GPU probe, model download, startup and readiness stages. The connector may report an empty workspace between stages; use terminal output for precise error messages.
 7. Open Pipkin at `http://127.0.0.1:8787` on the management machine when the port-forward reports readiness. Standard mode can be stopped, resumed and reopened locally from the management section; ZDR sessions can only be retired, not resumed. The UI stop command deletes fixed-name Jobs with identity preconditions or scales only the two standard Deployments via their scale subresource. Stopping during provisioning is best-effort; interrupt the original launcher as well. No remote deletion of PVCs, namespaces or Secrets is permitted. If the connector is stale or offline, use the local fallback commands. Tracking and queued operations are memory-only, bounded to eight namespaces per connector; re-track after a controller restart. Lifecycle audit metadata is retained. No ambiguous job is replayed.
-8. To change a Pipkin release, open **Manage workspaces**, select a ready tracked workspace, and use **Check Pipkin versions**. The upgraded connector reports only the official pinned image reference (never custom registry names or application data). Compare releases by digest. For standard deployments, the wizard generates local update and rollback commands that check the connected kubeconfig, namespace ownership and retention label, and atomically test the existing image and resource version before changing only the Pipkin container image. You must explicitly confirm in the terminal. No connector patch privilege is added. Export important workspace files first: replacing a pod can discard its ephemeral files, and rollback does not recover them. For strict sessions, retire the old session and launch a new one with the desired release; in-place image changes are not offered.
+8. To change a Pipkin release, open **Manage workspaces**, select a ready tracked workspace, and use **Check Pipkin versions**. The upgraded connector reports only the official pinned image reference (never custom registry names or application data). Compare releases by digest. For standard deployments, the wizard generates local update and rollback commands that check the connected kubeconfig, namespace ownership and retention label, and atomically test the existing image and resource version before changing only the Pipkin container image. You must explicitly confirm in the terminal. No connector patch privilege is added. Export important workspace files first. New standard workspaces use persistent storage, but older deployments may have an emptyDir, and replacing those pods discards their files. Rollback does not recover deleted data. For strict sessions, retire the old session and launch a new one with the desired release; in-place image changes are not offered.
 9. Verify enforcement before sensitive use: Kubernetes readiness is not a ZDR certification. The CNI must enforce NetworkPolicy, nodes and container runtimes must satisfy swap/retention controls, and images must be reviewed. Strict runtime controls remain fail-closed. If setup fails, inspect the new namespace before retrying; never remove a namespace containing needed data.
 
 The legacy manual cluster and Linux VPN workflows remain available. The guided path supports IPv4 loopback or known mesh API endpoints; DNS-only API addresses and gated models are not automatically provisioned.
+
+### Moving from a legacy standard workspace
+
+Existing running pods are not changed or restarted by a controller upgrade.
+Check the actual storage before updating a Pipkin image:
+
+```sh
+kubectl --context YOUR_CONTEXT -n YOUR_NAMESPACE get deployment tunnelbun-pipkin \
+  -o jsonpath='{.spec.template.spec.volumes[?(@.name=="workspace")]}'
+```
+
+If this reports `emptyDir`, keep the workload running while you export any
+important project files. For a full local snapshot of a **standard** workspace,
+pause use of Pipkin and run the following with the same verified kubeconfig
+and namespace. The snapshot may contain confidential content; protect it.
+
+```sh
+umask 077
+kubectl --context YOUR_CONTEXT -n YOUR_NAMESPACE exec deployment/tunnelbun-pipkin -- \
+  tar -C /workspace -czf - . > pipkin-standard-backup.tar.gz
+tar -tzf pipkin-standard-backup.tar.gz
+```
+
+Only use the archive if both commands succeed. Do not run this in ZDR mode.
+Create a new standard workspace using the current wizard and import the source
+projects using Pipkin's upload controls. The full archive is an operator-held
+backup, not an automatic restore or migration of review history. Once the new
+workspace is verified, remove the old namespace using its guided cleanup.
+Pre-staged advanced standard deployments also require a dedicated namespace
+explicitly labeled `tunnelbun.io/ai-managed=true`,
+`tunnelbun.io/ai-retention=standard`, and
+`pod-security.kubernetes.io/enforce=restricted`; the storage helper otherwise
+refuses to create or adopt a claim.

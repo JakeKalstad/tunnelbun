@@ -59,6 +59,10 @@ bundles:
 uninstall:
 	sudo python3 -I deploy/uninstall.py $(if $(filter 1,$(CONFIRM)),--yes,)
 
+.PHONY: uninstall-audit
+uninstall-audit:
+	sudo python3 -I deploy/uninstall.py --audit
+
 .PHONY: test-uninstall
 test-uninstall:
 	python3 -B -m unittest discover -s tests -p test_uninstall.py
@@ -77,6 +81,7 @@ install:
 
 upgrade: build
 	./deploy/host.sh upgrade
+	python3 -I deploy/cluster-apps.py refresh-services
 
 doctor:
 	@./deploy/host.sh doctor $(if $(filter 1,$(VERBOSE)),--verbose,)
@@ -205,3 +210,16 @@ provision-local-gpu:
 # Override COUNTS=100,1000,5000 CONCURRENCY=32 TRANSPORT=handler
 scale-check:
 	./deploy/scale-check.sh "$(COUNTS)" "$(CONCURRENCY)" "$(TRANSPORT)"
+
+.PHONY: reset-kubernetes
+reset-kubernetes:
+	sudo python3 -I deploy/uninstall.py --clusters-only $(if $(filter 1,$(CONFIRM)),--yes,) $(if $(PROFILE),--profile '$(PROFILE)',)
+
+# User-facing real-process acceptance; fixture state is isolated and reports are private.
+.PHONY: test-user
+test-user:
+	python3 tests/user_e2e/run.py --pipkin "$(or $(PIPKIN_DIR),../pipkin)" --profile "$(or $(PROFILE),standard)" $(E2E_ARGS)
+
+.PHONY: test-tunnelbun-user
+test-tunnelbun-user:
+	python3 tests/user_e2e/run.py --product tunnelbun --profile "$(or $(PROFILE),standard)" $(E2E_ARGS)

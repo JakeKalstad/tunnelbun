@@ -1,0 +1,178 @@
+/home/jake/dev/tunnelbun/test-reports/run-f4b8jkdu/fixture-home/pipkin-model-lab/tmp07qrax4f/compute/profile-demo.json
+.Plan: local Docker training using 1 GPU(s), read-only dataset, output /home/jake/dev/tunnelbun/test-reports/run-f4b8jkdu/fixture-home/pipkin-model-lab/tmpr96ih4r6/run
+./home/jake/dev/tunnelbun/test-reports/run-f4b8jkdu/fixture-home/pipkin-model-lab/tmpw0gbvq6l/compute/profile-demo.json
+./home/jake/dev/tunnelbun/test-reports/run-f4b8jkdu/fixture-home/pipkin-model-lab/tmpswn6fe72/compute/profile-demo.json
+./home/jake/dev/tunnelbun/test-reports/run-f4b8jkdu/fixture-home/pipkin-model-lab/tmps6dcc22e/compute/profile-demo.json
+./home/jake/dev/tunnelbun/test-reports/run-f4b8jkdu/fixture-home/pipkin-model-lab/tmp00n288xg/compute/profile-demo.json
+./home/jake/dev/tunnelbun/test-reports/run-f4b8jkdu/fixture-home/pipkin-model-lab/tmp143kko6k/compute/profile-demo.json
+Verified S3 run fetched; register it locally.
+./home/jake/dev/tunnelbun/test-reports/run-f4b8jkdu/fixture-home/pipkin-model-lab/tmp1ds_lyie/compute/profile-demo.json
+Plan: gpu-context/demo-ns: create PVC (20Gi) and 1-node Job (1 GPUs/node, ddp) pipkin-example. Inputs via s3://demo-bucket/runs. Add --confirm-submit to proceed.
+./home/jake/dev/tunnelbun/test-reports/run-f4b8jkdu/fixture-home/pipkin-model-lab/tmpq8p99oqt/compute/profile-demo.json
+[
+  {
+    "name": "demo",
+    "context": "gpu-context",
+    "namespace": "demo-ns",
+    "train_image": "train:v1",
+    "vllm_image": "vllm:v1",
+    "storage_class": null,
+    "kubeconfig": null,
+    "s3_uri": null,
+    "s3_endpoint": null,
+    "s3_pod_endpoint": null,
+    "s3_secret": null,
+    "node_selectors": {},
+    "tolerations": [],
+    "image_pull_secret": null
+  }
+]
+Plan: gpu-context/demo-ns: create PVC (20Gi) and 1-node Job (1 GPUs/node, ddp) pipkin-example. Inputs via namespace Secret. Add --confirm-submit to proceed.
+./home/jake/dev/tunnelbun/test-reports/run-f4b8jkdu/fixture-home/pipkin-model-lab/tmpmmcttnhx/compute/profile-demo.json
+.EEEEEEEE.EE.E.EAdapter saved: /home/jake/dev/tunnelbun/test-reports/run-f4b8jkdu/fixture-home/pipkin-model-lab/tmprkr866ma/run/adapter
+.......Plan: test/pipkin: create PVC (20Gi) and 1-node Job (1 GPUs/node, ddp) pipkin-test. Inputs via namespace Secret. Add --confirm-submit to proceed.
+.....
+======================================================================
+ERROR: test_benchmark_promote_and_infer (test_model_lab.ModelLabLifecycleTest.test_benchmark_promote_and_infer)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jake/dev/pipkin/tests/test_model_lab.py", line 66, in setUp
+    self.check = lab.validator(self.schema)
+                 ~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/home/jake/dev/pipkin/cmd/pipkin/model_lab.py", line 37, in validator
+    from jsonschema import Draft202012Validator
+ModuleNotFoundError: No module named 'jsonschema'
+
+======================================================================
+ERROR: test_inline_contract_and_model_ids (test_model_lab.ModelLabLifecycleTest.test_inline_contract_and_model_ids)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jake/dev/pipkin/tests/test_model_lab.py", line 66, in setUp
+    self.check = lab.validator(self.schema)
+                 ~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/home/jake/dev/pipkin/cmd/pipkin/model_lab.py", line 37, in validator
+    from jsonschema import Draft202012Validator
+ModuleNotFoundError: No module named 'jsonschema'
+
+======================================================================
+ERROR: test_synthesize (test_model_lab.ModelLabLifecycleTest.test_synthesize)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jake/dev/pipkin/tests/test_model_lab.py", line 66, in setUp
+    self.check = lab.validator(self.schema)
+                 ~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/home/jake/dev/pipkin/cmd/pipkin/model_lab.py", line 37, in validator
+    from jsonschema import Draft202012Validator
+ModuleNotFoundError: No module named 'jsonschema'
+
+======================================================================
+ERROR: test_teacher_review_dataset_and_merge (test_model_lab.ModelLabLifecycleTest.test_teacher_review_dataset_and_merge)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jake/dev/pipkin/tests/test_model_lab.py", line 66, in setUp
+    self.check = lab.validator(self.schema)
+                 ~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/home/jake/dev/pipkin/cmd/pipkin/model_lab.py", line 37, in validator
+    from jsonschema import Draft202012Validator
+ModuleNotFoundError: No module named 'jsonschema'
+
+======================================================================
+ERROR: test_text_contracts (test_model_lab.ModelLabLifecycleTest.test_text_contracts)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jake/dev/pipkin/tests/test_model_lab.py", line 66, in setUp
+    self.check = lab.validator(self.schema)
+                 ~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/home/jake/dev/pipkin/cmd/pipkin/model_lab.py", line 37, in validator
+    from jsonschema import Draft202012Validator
+ModuleNotFoundError: No module named 'jsonschema'
+
+======================================================================
+ERROR: test_bad_data (test_model_lab.ModelLabTest.test_bad_data)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jake/dev/pipkin/tests/test_model_lab.py", line 19, in setUp
+    self.check = lab.validator(ROOT/'examples/model-lab/schema.json')
+                 ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/jake/dev/pipkin/cmd/pipkin/model_lab.py", line 37, in validator
+    from jsonschema import Draft202012Validator
+ModuleNotFoundError: No module named 'jsonschema'
+
+======================================================================
+ERROR: test_evaluation (test_model_lab.ModelLabTest.test_evaluation)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jake/dev/pipkin/tests/test_model_lab.py", line 19, in setUp
+    self.check = lab.validator(ROOT/'examples/model-lab/schema.json')
+                 ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/jake/dev/pipkin/cmd/pipkin/model_lab.py", line 37, in validator
+    from jsonschema import Draft202012Validator
+ModuleNotFoundError: No module named 'jsonschema'
+
+======================================================================
+ERROR: test_split (test_model_lab.ModelLabTest.test_split)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jake/dev/pipkin/tests/test_model_lab.py", line 19, in setUp
+    self.check = lab.validator(ROOT/'examples/model-lab/schema.json')
+                 ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/jake/dev/pipkin/cmd/pipkin/model_lab.py", line 37, in validator
+    from jsonschema import Draft202012Validator
+ModuleNotFoundError: No module named 'jsonschema'
+
+======================================================================
+ERROR: test_existing_run_not_overwritten (test_model_lab_distributed.DistributedTests.test_existing_run_not_overwritten)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jake/dev/pipkin/tests/test_model_lab_distributed.py", line 87, in test_existing_run_not_overwritten
+    lab.main()
+    ~~~~~~~~^^
+  File "/home/jake/dev/pipkin/cmd/pipkin/model_lab.py", line 472, in main
+    check = validator(args.schema)
+  File "/home/jake/dev/pipkin/cmd/pipkin/model_lab.py", line 37, in validator
+    from jsonschema import Draft202012Validator
+ModuleNotFoundError: No module named 'jsonschema'
+
+======================================================================
+ERROR: test_failed_worker_does_not_commit (test_model_lab_distributed.DistributedTests.test_failed_worker_does_not_commit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jake/dev/pipkin/tests/test_model_lab_distributed.py", line 70, in test_failed_worker_does_not_commit
+    lab.main()
+    ~~~~~~~~^^
+  File "/home/jake/dev/pipkin/cmd/pipkin/model_lab.py", line 472, in main
+    check = validator(args.schema)
+  File "/home/jake/dev/pipkin/cmd/pipkin/model_lab.py", line 37, in validator
+    from jsonschema import Draft202012Validator
+ModuleNotFoundError: No module named 'jsonschema'
+
+======================================================================
+ERROR: test_insufficient_gpus (test_model_lab_distributed.DistributedTests.test_insufficient_gpus)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jake/dev/pipkin/tests/test_model_lab_distributed.py", line 77, in test_insufficient_gpus
+    lab.main()
+    ~~~~~~~~^^
+  File "/home/jake/dev/pipkin/cmd/pipkin/model_lab.py", line 472, in main
+    check = validator(args.schema)
+  File "/home/jake/dev/pipkin/cmd/pipkin/model_lab.py", line 37, in validator
+    from jsonschema import Draft202012Validator
+ModuleNotFoundError: No module named 'jsonschema'
+
+======================================================================
+ERROR: test_launch_and_commit_only_after_success (test_model_lab_distributed.DistributedTests.test_launch_and_commit_only_after_success)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/jake/dev/pipkin/tests/test_model_lab_distributed.py", line 61, in test_launch_and_commit_only_after_success
+    self.assertEqual(lab.main(), 0)
+                     ~~~~~~~~^^
+  File "/home/jake/dev/pipkin/cmd/pipkin/model_lab.py", line 472, in main
+    check = validator(args.schema)
+  File "/home/jake/dev/pipkin/cmd/pipkin/model_lab.py", line 37, in validator
+    from jsonschema import Draft202012Validator
+ModuleNotFoundError: No module named 'jsonschema'
+
+----------------------------------------------------------------------
+Ran 37 tests in 0.190s
+
+FAILED (errors=12)

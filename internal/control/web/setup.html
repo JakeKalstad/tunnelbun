@@ -57,7 +57,7 @@
                 <p>The generated installer includes the public CA; no manual certificate copy is needed. Copy commands
                     only from a trusted dashboard and verify this fingerprint independently against your server startup
                     log. For browser or manual setup, download the public certificate.</p>
-                <pre>{{.Fingerprint}}</pre><a class="button quiet" href="/downloads/ca.crt">Download CA certificate</a>
+                <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.Fingerprint}}</textarea><a class="button quiet" href="/downloads/ca.crt">Download CA certificate</a>
                 <a href="/docs/local">Trust instructions</a>
             </details>{{end}}
             {{if and .Upgrade .Bundles}}<details>
@@ -130,7 +130,7 @@
                     <p>Run on the selected gateway; review existing policy before applying. Do not open ports on the WAN
                         unless required for your deployment. These commands assume the standard bun0 interface and a
                         controller running on this host.</p>
-                    <pre>{{.FirewallHelp}}</pre>
+                    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.FirewallHelp}}</textarea>
                     <p>For a separate controller apply its HTTPS rule on that host instead. LAN forwarding rules, router
                         port forwarding and upstream firewalls still require explicit review.</p>
                 </details>{{end}}<p>Check <code>sudo wg show bun0</code> for handshakes after connecting a client.

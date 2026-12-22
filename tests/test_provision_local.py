@@ -71,6 +71,34 @@ class ProvisionTests(unittest.TestCase):
             self.assertTrue(run.call_args.kwargs['start_new_session'])
         self.assertEqual(self.app.job['status'],'succeeded')
 
+    def test_terminal_preflight_is_memory_only_and_scoped_to_create(self):
+        self.app.bpf_preflight = {"hardened": False, "checked_at": 123}
+        self.assertTrue(self.app.request('create'))
+        self.assertEqual(self.app.payload['bpf_preflight'],self.app.bpf_preflight)
+        self.assertNotIn('bpf_preflight',self.app.path.read_text())
+        with patch.object(m.subprocess,'Popen',return_value=Mock(returncode=15)):
+            self.app.process()
+        self.assertEqual(self.app.result,15)
+        self.assertTrue(self.app.request('prepare'))
+        self.assertNotIn('bpf_preflight',self.app.payload)
+
+    def test_secure_legacy_config_parent(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(Path,'home',return_value=Path(tmp)):
+            parent = Path(tmp)/'.config/tunnelbun'
+            parent.mkdir(parents=True)
+            parent.chmod(0o775)
+            self.assertEqual(m.private_provisioning_directory(), parent/'provisioning')
+            self.assertEqual(parent.stat().st_mode & 0o777,0o700)
+            parent.rmdir()
+            self.assertEqual(m.private_provisioning_directory(), parent/'provisioning')
+            self.assertEqual(parent.stat().st_mode & 0o777,0o700)
+            parent.rmdir()
+            dest = Path(tmp)/'outside'
+            dest.mkdir()
+            parent.symlink_to(dest)
+            with self.assertRaises(OSError):
+                m.private_provisioning_directory()
+
     def test_stage_history(self):
         self.app.request('prepare')
         with patch.object(m.subprocess,'Popen',return_value=Mock(returncode=0)):
@@ -136,6 +164,7 @@ class ProvisionTests(unittest.TestCase):
                 form = dict(coords, csrf=self.app.token, action='connect-cluster', context='missing')
                 self.assertEqual(request('POST', '/', form)[0], 400)
                 form['context'] = 'kind-dev'
+                self.assertEqual(request('POST', '/', dict(form, token='b'*43, bpf_preflight='{"hardened":false,"checked_at":1}'))[0], 403)
                 self.assertEqual(request('POST', '/', dict(form, mode='gpu'))[0], 400)
                 self.assertEqual(request('POST', '/', dict(form, gpu='1'))[0], 400)
                 status, _, location = request('POST', '/', dict(form, gpu='1', token='b'*43))
@@ -184,7 +213,7 @@ class ProvisionTests(unittest.TestCase):
             self.assertEqual(request(csrf='bad',cookie=cookie)[0],403)
             self.assertEqual(request(hostname='evil.test',cookie=cookie)[0],403)
             self.assertEqual(request(action='shell',cookie=cookie)[0],400)
-            with patch.object(self.app,'discover',return_value={'gpu':None,'contexts':None,'profiles':None,'current':None}):
+            with patch.object(self.app,'discover',return_value={'local_gpu_absent':False,'gpu':None,'contexts':None,'profiles':None,'current':None}):
                 self.assertEqual(request(cookie=cookie)[0],303)
             self.assertEqual(request(action='lock',cookie=cookie)[0],303)
             self.assertEqual(request(cookie=cookie)[0],403)
@@ -214,7 +243,7 @@ class ProvisionTests(unittest.TestCase):
             self.assertEqual(headers['Referrer-Policy'],'no-referrer')
             self.assertNotIn(key,headers['Location'])
             cookie=headers['Set-Cookie'].split(';')[0]
-            with patch.object(self.app,'discover',return_value={'gpu':None,'contexts':None,'profiles':None}):
+            with patch.object(self.app,'discover',return_value={'local_gpu_absent':False,'gpu':None,'contexts':None,'profiles':None}):
                 status,headers,body=request('GET','/?mode=gpu',{'Cookie':cookie})
                 self.assertEqual(status,200)
                 self.assertEqual(headers['Referrer-Policy'],'same-origin')
@@ -266,10 +295,10 @@ class ProvisionTests(unittest.TestCase):
     def test_inventory_discovery(self):
         results = [SimpleNamespace(returncode=0, stdout='RTX 3070, 8192\n'), SimpleNamespace(returncode=0, stdout='kind-dev\n'), SimpleNamespace(returncode=0, stdout='{"valid":[{"Name":"tunnelbun-gpu"}]}'), SimpleNamespace(returncode=0, stdout='kind-dev\n')]
         with patch.object(m.subprocess,'run',side_effect=results):
-            self.assertEqual(m.inventory(), {'gpu':['RTX 3070, 8192'], 'contexts':['kind-dev'], 'profiles':['tunnelbun-gpu'], 'current':'kind-dev'})
+            self.assertEqual(m.inventory(), {'local_gpu_absent':False,'gpu':['RTX 3070, 8192'], 'contexts':['kind-dev'], 'profiles':['tunnelbun-gpu'], 'current':'kind-dev'})
     def test_inventory_missing_tools(self):
         with patch.object(m.subprocess,'run',side_effect=FileNotFoundError):
-            self.assertEqual(m.inventory(), {'gpu':None,'contexts':None,'profiles':None,'current':None})
+            self.assertEqual(m.inventory(), {'local_gpu_absent':False,'gpu':None,'contexts':None,'profiles':None,'current':None})
     def test_invalid_profiles_are_discovered(self):
         results = [SimpleNamespace(returncode=0, stdout=''), SimpleNamespace(returncode=0, stdout=''), SimpleNamespace(returncode=0, stdout='{"valid":null,"Invalid":[{"Name":"tunnelbun-gpu"}]}'), SimpleNamespace(returncode=1, stdout='')]
         with patch.object(m.subprocess,'run',side_effect=results):
@@ -293,7 +322,7 @@ class ProvisionTests(unittest.TestCase):
                 c = http.client.HTTPConnection('127.0.0.1',server.server_port)
                 c.request('GET','/?'+urlencode(query),headers={'Host':host,'Cookie':cookie})
                 r = c.getresponse(); result = (r.status,r.read().decode()); c.close(); return result
-            with patch.object(self.app,'discover',return_value={'gpu':None,'contexts':None,'profiles':None}):
+            with patch.object(self.app,'discover',return_value={'local_gpu_absent':False,'gpu':None,'contexts':None,'profiles':None}):
                 status, body = get({'connector':'a'*43,'controller':'https://controller.local:8443'})
                 self.assertEqual(status,200)
                 self.assertIn('value="https://controller.local:8443"',body)
@@ -426,7 +455,7 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(m.recommended_step({'status':'idle'}, True, False, True)[0], 'recover')
             config.touch()
             self.assertFalse(m.can_recover(discovered, config))
-            self.assertFalse(m.action_allowed('recover', True, True, False))
+            self.assertTrue(m.action_allowed('recover', True, True, False))
     def test_profile_alone_does_not_authorize_recovery(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertFalse(m.can_recover({'profiles':['tunnelbun-gpu']}, Path(d)/'config'))

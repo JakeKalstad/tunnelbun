@@ -105,7 +105,7 @@ func (s *Server) automationPage(w http.ResponseWriter, r *http.Request) {
 			e = s.store.RevokeAutomationKey(u.Username, r.PostForm.Get("id"))
 		} else if r.PostForm.Get("action") == "" || r.PostForm.Get("action") == "create" {
 			net := r.PostForm.Get("network")
-			if !allowed(u, net) || (r.PostForm.Get("scope") == "network" && !u.Admin()) {
+			if !allowed(u, net) || ((r.PostForm.Get("scope") == "network" || strings.HasPrefix(r.PostForm.Get("scope"), "controller")) && !u.Admin()) {
 				s.forbidden(w, r)
 				return
 			}
@@ -142,7 +142,7 @@ func (s *Server) automationAuth(w http.ResponseWriter, r *http.Request) (core.Au
 		ok = k.Scope == "read" && s.networkExists(k.Network)
 	} else if ok {
 		u, exists := s.idp.Store.User(k.Owner)
-		ok = exists && u.Version == k.IdentityVersion && allowed(u, k.Network) && s.networkExists(k.Network) && (k.Scope != "network" || u.Admin())
+		ok = exists && u.Version == k.IdentityVersion && allowed(u, k.Network) && s.networkExists(k.Network) && ((k.Scope != "network" && !k.ControllerScope()) || u.Admin())
 	}
 	if !ok {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="tunnelbun-automation"`)
@@ -192,6 +192,9 @@ func automationTools(k core.AutomationKey, inventory bool) []automationTool {
 	if k.Scope == "network" {
 		out = append(out, autoTool("set_dns_policy", "Replace DNS block and allow lists for this network. Confirm network ID; domain lists are whitespace-separated strings. Changes are audited.", "block", "allow", "confirm"))
 	}
+	if k.ControllerScope() {
+		out = append(out, controllerTools(k.Scope == "controller")...)
+	}
 	return out
 }
 func (s *Server) runAutomation(k core.AutomationKey, name string, args map[string]string) (any, error) {
@@ -200,10 +203,18 @@ func (s *Server) runAutomation(k core.AutomationKey, name string, args map[strin
 	case "network_status", "list_devices", "cluster_inventory", "dns_policy", "access_policy", "enroll_device", "revoke_device", "set_dns_policy":
 		known = name
 	}
+	for _, tool := range controllerTools(true) {
+		if tool.Name == name {
+			known = name
+			break
+		}
+	}
 	allowed := false
+	var schema map[string]any
 	for _, tool := range automationTools(k, s.canInspectInventory(k)) {
 		if tool.Name == name {
 			allowed = true
+			schema = tool.InputSchema
 			break
 		}
 	}
@@ -219,7 +230,15 @@ func (s *Server) runAutomation(k core.AutomationKey, name string, args map[strin
 	if err := s.store.AuditAutomation(k, known, "attempt"); err != nil {
 		return nil, err
 	}
-	result, err := s.executeAutomation(k, name, args)
+	var result any
+	var err error
+	if !validAutomationArguments(schema, args) {
+		err = core.ErrInvalid
+	} else if knownControllerTool(name) {
+		result, err = s.executeControllerAutomation(k, name, args)
+	} else {
+		result, err = s.executeAutomation(k, name, args)
+	}
 	outcome := "success"
 	if errors.Is(err, core.ErrDenied) {
 		outcome = "denied"
@@ -346,10 +365,10 @@ func (s *Server) executeAutomation(k core.AutomationKey, name string, args map[s
 	return nil, core.ErrInvalid
 }
 func (s *Server) automationAPI(w http.ResponseWriter, r *http.Request) {
-	if !s.beginAutomation(w) {
+	if !s.beginAutomation(w, true) {
 		return
 	}
-	defer s.endAutomation()
+	defer s.endAutomation(true)
 	k, ok := s.automationAuth(w, r)
 	if !ok {
 		return
@@ -375,10 +394,10 @@ func (s *Server) automationAPI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
-	if !s.beginAutomation(w) {
+	if !s.beginAutomation(w, true) {
 		return
 	}
-	defer s.endAutomation()
+	defer s.endAutomation(true)
 	k, ok := s.automationAuth(w, r)
 	if !ok {
 		return
@@ -461,6 +480,8 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 				text = "Permission denied"
 			} else if errors.Is(e, core.ErrInvalid) {
 				text = "Invalid arguments or tool"
+			} else if errors.Is(e, core.ErrConflict) || errors.Is(e, core.ErrFull) {
+				text = "Conflict: refresh inventory before retrying"
 			}
 		} else {
 			b, _ := json.Marshal(out)
@@ -473,7 +494,7 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 }
 
 // Bound concurrent API work and serialize permission changes against in-flight calls.
-func (s *Server) beginAutomation(w http.ResponseWriter) bool {
+func (s *Server) beginAutomation(w http.ResponseWriter, exclusive ...bool) bool {
 	select {
 	case s.automationSlots <- struct{}{}:
 	default:
@@ -481,10 +502,21 @@ func (s *Server) beginAutomation(w http.ResponseWriter) bool {
 		fail(w, 429)
 		return false
 	}
-	s.accessMu.RLock()
+	if len(exclusive) > 0 && exclusive[0] {
+		s.accessMu.Lock()
+	} else {
+		s.accessMu.RLock()
+	}
 	return true
 }
-func (s *Server) endAutomation() { s.accessMu.RUnlock(); <-s.automationSlots }
+func (s *Server) endAutomation(exclusive ...bool) {
+	if len(exclusive) > 0 && exclusive[0] {
+		s.accessMu.Unlock()
+	} else {
+		s.accessMu.RUnlock()
+	}
+	<-s.automationSlots
+}
 
 func supportedMCP(v string) bool { return v == "2025-11-25" || v == "2025-06-18" || v == "2025-03-26" }
 

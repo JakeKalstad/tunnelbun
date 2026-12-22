@@ -1,6 +1,7 @@
 {{template "head" .Layout}}<section class="narrow">
     <h1>Activate a device</h1>
-    <p class="muted">Approve a managed device using the code shown on its screen.</p>{{if .Message}}<aside
+    <p class="muted">Approve a managed device using the code shown on its screen.</p>
+    <p class="muted">Controller: <code>{{.Issuer}}</code></p>{{if .Message}}<aside
         role="status">{{.Message}}</aside>{{end}}{{if .Request}}<article>
         <h2>Review connection</h2>
         <p>Only approve a device you recognise.</p>

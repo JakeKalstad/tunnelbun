@@ -2,7 +2,6 @@ package control
 
 import (
 	"net/http"
-	"net/url"
 )
 
 type gpuInventory struct {
@@ -73,7 +72,7 @@ func (s *Server) gpuSetup(w http.ResponseWriter, r *http.Request) {
 			v.InspectCommand = base + " inspect"
 			v.ReportCommand = base + " enable-reporting"
 			v.ReturnURL = aiResumeURL(v.Draft, c.ID)
-			v.LocalSetupURL = "http://127.0.0.1:8765/?" + (url.Values{"connector": {c.ID}, "controller": {s.idp.Issuer}, "mode": {"ai-cluster"}}).Encode()
+			v.LocalSetupURL = localSetupURL(c.ID, s.idp.Issuer, "ai-cluster")
 		}
 	}
 	renderHTML(w, "gpu-setup.html", v, 200)

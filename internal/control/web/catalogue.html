@@ -1,0 +1,9 @@
+{{template "head" .Layout}}
+<div class="heading"><div><h1>App catalogue</h1><p class="muted">Choose an application, then select its destination cluster.</p></div><a class="button quiet" href="/applications">Installed applications</a></div>
+{{if .ZDR}}<aside>Controller ZDR is enabled. Generic application deployment is disabled.</aside>{{end}}
+<div class="cards">
+    <article class="inventory-card"><h2>Pipkin + vLLM</h2><p>Private GPU inference and AI workspace.</p><a class="button" href="/quickstart-ai">Configure Private AI</a></article>
+    {{range .Presets}}<article class="inventory-card"><h2>{{.Label}}</h2><p>{{.Description}}</p>{{if $.ZDR}}<p class="muted">Unavailable under ZDR policy</p>{{else}}<form method="get" action="/applications#deploy"><input type="hidden" name="preset" value="{{.Key}}"><label>Destination cluster<select name="connector" required><option value="">Choose cluster</option>{{range $.Connectors}}{{if and (not .Revoked) .Fresh .Healthy (not .Job)}}<option value="{{.ID}}">{{.Name}} · {{.Namespace}}</option>{{end}}{{end}}</select></label><button>Configure {{.Label}}</button></form>{{end}}</article>{{end}}
+</div>
+<p><a href="/clusters">Manage or connect Kubernetes clusters</a></p>
+{{template "foot"}}

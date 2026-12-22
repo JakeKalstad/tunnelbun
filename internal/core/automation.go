@@ -13,7 +13,7 @@ type AutomationKey struct {
 }
 
 func (s *Store) CreateAutomationKey(owner, name, net, scope string, days int, version uint64) (string, error) {
-	if version == 0 || !ValidName(name) || (scope != "read" && scope != "devices" && scope != "network") || days < 1 || days > 30 {
+	if version == 0 || !ValidName(name) || !(AutomationKey{Owner: owner, IdentityVersion: version, Scope: scope}).ValidScope() || days < 1 || days > 30 {
 		return "", ErrInvalid
 	}
 	secret, e := Secret()
@@ -204,12 +204,18 @@ func (s *Store) RevokeServiceKey(actor, id string) error {
 	})
 }
 
+// ControllerScope is a separate, explicitly issued administrator credential.
+// Network remains a revocation anchor; no network key gains this authority.
+func (k AutomationKey) ControllerScope() bool {
+	return !k.Service && (k.Scope == "controller-read" || k.Scope == "controller")
+}
+
 // ValidScope is shared by credential validation and the controller's tool gate.
 func (k AutomationKey) ValidScope() bool {
 	if k.Service {
 		return k.Scope == "read" && k.Owner == "" && k.IdentityVersion == 0
 	}
-	return k.Owner != "" && k.IdentityVersion != 0 && (k.Scope == "read" || k.Scope == "devices" || k.Scope == "network")
+	return k.Owner != "" && k.IdentityVersion != 0 && (k.Scope == "read" || k.Scope == "devices" || k.Scope == "network" || k.ControllerScope())
 }
 
 type AutomationAuditRepository interface {

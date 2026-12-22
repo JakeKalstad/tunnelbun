@@ -150,6 +150,15 @@ func TestLocalClusterAIPlans(t *testing.T) {
 			t.Fatal(err)
 		}
 		checkPlan(t, v.Script)
+		if mode == "standard" {
+			for _, want := range []string{"ai-workspace-storage.py", "claimName: tunnelbun-workspace", "PIPKIN_OUTPUT_DIR", "PIPKIN_CONFIG", "http://127.0.0.1:8787", "strategy: {type: Recreate}"} {
+				if !strings.Contains(v.Script, want) {
+					t.Fatal("missing persistent workspace contract", want)
+				}
+			}
+		} else if strings.Contains(v.Script, "tunnelbun-workspace") || strings.Contains(v.Script, "ai-workspace-storage.py") {
+			t.Fatal("ZDR includes persistent workspace")
+		}
 		for _, want := range []string{"127.0.0.0/8", "create namespace", "storage: 20Gi", "port-forward --address 127.0.0.1"} {
 			if !strings.Contains(v.Script, want) {
 				t.Fatal("missing", want)

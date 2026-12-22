@@ -24,17 +24,17 @@ func (s *Server) operationSpec(w http.ResponseWriter, r *http.Request) {
 }
 func automationSpec(k core.AutomationKey, issuer string, inventory bool) map[string]any {
 	responses := map[string]any{}
-	for code, desc := range map[string]string{"200": "Successful response", "400": "Invalid request", "401": "Invalid or expired credential", "403": "Permission denied", "429": "Rate or concurrency limit", "default": "Operation failed"} {
+	for code, desc := range map[string]string{"200": "Successful response", "400": "Invalid request", "401": "Invalid or expired credential", "403": "Permission denied", "409": "Conflict, stale observation or operation pending", "429": "Rate or concurrency limit", "default": "Operation failed"} {
 		responses[code] = map[string]string{"description": desc}
 	}
 	paths := map[string]any{}
 	for _, tool := range automationTools(k, inventory) {
 		paths["/api/v1/automation/"+tool.Name] = map[string]any{"post": map[string]any{"operationId": tool.Name, "description": tool.Description, "requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": tool.InputSchema}}}, "responses": responses}}
 	}
-	for path, op := range map[string]string{"tools": "discover_tools", "metrics": "network_metrics", "openapi.json": "openapi_document"} {
+	for path, op := range map[string]string{"tools": "discover_tools", "metrics": "anchor_network_metrics", "openapi.json": "openapi_document"} {
 		paths["/api/v1/automation/"+path] = map[string]any{"get": map[string]any{"operationId": op, "responses": responses}}
 	}
-	return map[string]any{"openapi": "3.1.0", "info": map[string]string{"title": "Tunnelbun automation API", "version": buildinfo.Version, "description": "Operations available to the current network-scoped bearer credential."}, "servers": []map[string]string{{"url": issuer}}, "security": []map[string][]string{{"bearerAuth": {}}}, "components": map[string]any{"securitySchemes": map[string]any{"bearerAuth": map[string]string{"type": "http", "scheme": "bearer"}}}, "paths": paths}
+	return map[string]any{"openapi": "3.1.0", "info": map[string]string{"title": "Tunnelbun automation API", "version": buildinfo.Version, "description": "Operations available to the current bearer credential (network-scoped or explicitly controller-wide)."}, "servers": []map[string]string{{"url": issuer}}, "security": []map[string][]string{{"bearerAuth": {}}}, "components": map[string]any{"securitySchemes": map[string]any{"bearerAuth": map[string]string{"type": "http", "scheme": "bearer"}}}, "paths": paths}
 }
 
 // Scope aggregate observations to the authenticated credential's network.

@@ -24,7 +24,7 @@ RESULTS = {
     0: "Completed. Refresh the controller to check live readiness.",
     1: "The operation could not complete. Review the dashboard setup stage and local cluster prerequisites; no existing resources were adopted or deleted.",
     2: "The setup request was invalid or the selection changed. Choose an available option and retry.",
-    3: "Graphics support or a GPU prerequisite is not ready. Use initial GPU host preparation if needed; existing workspaces are kept.",
+    3: "Host graphics preparation or workspace creation did not complete. Existing workspaces are kept. Refresh setup to detect an existing workspace or check host graphics support.",
     4: "This registration has no saved connector on this machine. Complete secure pairing and approve the connection (choose a Kubernetes context only for an existing cluster).",
     5: "The controller registration or HTTPS verification failed. Check its address, public CA and exact registration token.",
     6: "The scoped Kubernetes credential was rejected. Choose Renew and reconnect to repair it locally.",
@@ -36,6 +36,9 @@ RESULTS = {
     12: "The existing connector could not be renewed safely. Verify its original Kubernetes identity and local administrator permissions.",
     13: "Kubernetes inventory is not healthy. Verify cluster connectivity and its scoped permissions; inspect controller diagnostics.",
     14: "The fixed operation timed out or was interrupted. Check actual cluster state before retrying.",
+    15: "Kernel BPF compatibility could not be verified. Close this assistant and run make provision-local MODE=gpu in your terminal. Approve the read-only kernel check if prompted, then retry this registration. No kernel settings are changed.",
+    17: "The local workspace API could not be verified or repaired safely. Existing resources are kept. Use Repair workspace connection; if it fails, check that the original workspace is running and its TLS configuration is intact.",
+    16: "Kernel BPF hardening is enabled and is incompatible with this Minikube GPU workflow. Tunnelbun will not lower host hardening. Use an existing GPU-capable Kubernetes cluster instead.",
 }
 
 
@@ -51,9 +54,16 @@ def clean(value, maximum):
 
 
 def validate(payload):
-    if not isinstance(payload, dict) or set(payload) != {"action", "connector", "controller", "context", "gpu", "token", "ca"}:
+    fields = {"action", "connector", "controller", "context", "gpu", "token", "ca"}
+    if not isinstance(payload, dict) or set(payload) not in (fields, fields | {"bpf_preflight"}):
         raise ValueError()
     action = payload["action"]
+    if "bpf_preflight" in payload:
+        check = payload["bpf_preflight"]
+        if (action != "create" or not isinstance(check, dict) or set(check) != {"hardened", "checked_at"}
+                or type(check["hardened"]) is not bool or type(check["checked_at"]) is not int
+                or not 0 <= check["checked_at"] < 2**63):
+            raise ValueError()
     if not isinstance(action,str) or action not in HARDWARE_ACTIONS | CONNECT_ACTIONS or type(payload["gpu"]) is not bool:
         raise ValueError()
     for key, limit in (("connector",43), ("controller",512), ("context",200), ("token",43), ("ca",4096)):
@@ -141,7 +151,7 @@ def execute(payload):
         gpu = load("gpu-setup")
         try:
             if action == "create":
-                gpu.create(PROFILE, browser_approved=True)
+                gpu.create(PROFILE, browser_approved=True, bpf_preflight=request.get("bpf_preflight"))
             elif action == "recover":
                 gpu.recover_local(browser_approved=True)
             elif action == "prepare":
@@ -149,8 +159,14 @@ def execute(payload):
             elif not verify_gpu(gpu):
                 return 9
             return 0
+        except gpu.WorkspaceRepairError:
+            return 17
+        except gpu.BPFCheckUnavailable:
+            return 15
+        except gpu.BPFIncompatible:
+            return 16
         except (gpu.SetupError,OSError,ValueError,KeyError,TypeError):
-            return 3 if action in ("create","prepare") else 9
+            return 3 if action in ("create", "prepare") else (17 if action == "recover" else 9)
     apps = load("cluster-apps")
     cid = request["connector"]
     try:

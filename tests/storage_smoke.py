@@ -85,7 +85,7 @@ def exercise(new):
             discovery, _ = call(client, '/.well-known/openid-configuration')
             page, _ = call(
                 client, '/invites', urllib.parse.urlencode({'network': 'home', 'csrf': csrf}).encode())
-            token = re.search(r'<code class="secret">([^<]+)</code>', page)[1]
+            token = re.search(r'<code\s+class="secret">([^<]+)</code>', page)[1]
             pub = base64.b64encode(bytes(range(1, 33))).decode()
             node, _ = call(client, '/api/v1/join', json.dumps({'Name': 'upgrade-fixture', 'PublicKey': pub, 'Endpoint': ''}).encode(), {
                            'Authorization': 'Bearer '+token, 'Content-Type': 'application/json'})
@@ -96,7 +96,7 @@ def exercise(new):
 
         def snapshot(tables):
             with contextlib.closing(sqlite3.connect(root/'state.sqlite3')) as db:
-                assert db.execute('SELECT version FROM tunnelbun_schema').fetchall() == [(4,)]
+                assert db.execute('SELECT version FROM tunnelbun_schema').fetchall() == [(5,)], 'unexpected controller schema version'
                 assert db.execute("SELECT name FROM sqlite_master WHERE name='registries'").fetchall() == []
                 return {table: db.execute(f'SELECT * FROM {table} ORDER BY 1').fetchall() for table in tables}
         network_tables = ('networks', 'devices')

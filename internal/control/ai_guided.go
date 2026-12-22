@@ -296,7 +296,7 @@ func (s *Server) guidedAI(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if v.CurrentPipkin == "" {
-			v.UpdateNotice = "A fresh ready workspace with an official Pipkin image is required. Upgrade the connector if the image is not reported."
+			v.UpdateCheck = false
 		} else if !s.allowRateRequest("ai-update:"+v.User, 15) {
 			v.UpdateNotice = "Too many release checks; retry shortly."
 		} else {
@@ -414,6 +414,23 @@ func (s *Server) guidedAI(w http.ResponseWriter, r *http.Request) {
 			v.StatusCommand, v.StopCommand, v.ResumeCommand, v.OpenCommand = aiLifecycle(v.Context, v.Name, v.ExpectedAPI)
 		}
 	}
+	// Resolve the saved local connector identity before any generated command runs.
+	for _, command := range []*string{&v.Script, &v.StatusCommand, &v.StopCommand, &v.ResumeCommand, &v.OpenCommand, &v.UpdateCommand, &v.RollbackCommand} {
+		if *command != "" && v.Connector != "" {
+			*command = aiBindLocalConfig(*command, v.Connector, v.Context, v.ExpectedAPI)
+		}
+	}
+	for i := range v.Watches {
+		watch := &v.Watches[i]
+		watch.RemovalCommand = (appConnector{ID: v.Connector, Diagnostic: appDiagnostic{Context: v.Context, Endpoint: v.ExpectedAPI}}).WorkspaceRemoval(watch.Namespace)
+		p, ok := d.ExecutionHosts[v.Connector].AIPlans[watch.Namespace]
+		if !ok || !aiRecoveryEligible(*watch, p, v.AIBusy) {
+			continue
+		}
+		if command, err := aiRecoverGPU(v.aiView, d, p); err == nil {
+			watch.RecoveryCommand = aiBindLocalConfig(command, v.Connector, v.Context, v.ExpectedAPI)
+		}
+	}
 	renderHTML(w, "ai-guided.html", v, status)
 }
 
@@ -430,7 +447,7 @@ kubectl --context "$ctx" -n "$ns" get events --field-selector type=Warning
 )`
 	stop = pre + `# Persist cancellation before removing any resources.
 kubectl --context "$ctx" annotate namespace "$ns" tunnelbun.io/ai-cancelled=true --overwrite
-kubectl --context "$ctx" -n "$ns" delete job tunnelbun-model-stage tunnelbun-ai-gpu-check --ignore-not-found --cascade=foreground --wait=true --timeout=90s
+kubectl --context "$ctx" -n "$ns" delete job tunnelbun-model-stage tunnelbun-ai-gpu-check tunnelbun-ai-gpu-recheck --ignore-not-found --cascade=foreground --wait=true --timeout=90s
 if [ "$mode" = zdr ]; then
   kubectl --context "$ctx" -n "$ns" delete job tunnelbun-zdr-session --ignore-not-found --wait=true --timeout=90s
 else
@@ -479,14 +496,15 @@ spec:
         command: ["python3", "-c"]
         args:
         - |
+          import subprocess
           import torch
+          subprocess.run(["vllm", "serve", "--help"], check=True, timeout=120, stdout=subprocess.DEVNULL)
           assert torch.cuda.is_available(), "CUDA unavailable; check NVIDIA device plugin and drivers"
           free, total = torch.cuda.mem_get_info()
           print("GPU:", torch.cuda.get_device_name(0), "VRAM MiB:", total // (1024 * 1024), "free MiB:", free // (1024 * 1024))
           assert free >= %d * 1024**3, "Estimated weights and runtime exceed free GPU memory; choose a smaller or quantized model"
         env:
-        - {name: HOME, value: "/tmp"}
-        - {name: HF_HUB_OFFLINE, value: "1"}
+`+aiInferenceEnv+`        - {name: HF_HUB_OFFLINE, value: "1"}
         - {name: VLLM_NO_USAGE_STATS, value: "1"}
         securityContext:
           allowPrivilegeEscalation: false
@@ -500,11 +518,12 @@ if ! launch_allowed; then
 fi
 if ! wait_ai_job tunnelbun-ai-gpu-check 330; then
   kubectl --context "$ctx" -n "$ns" logs job/tunnelbun-ai-gpu-check --tail=20 || true
-  echo 'GPU check failed: check GPU scheduling, container runtime, image and available VRAM.' >&2
+  echo 'GPU verification did not reach a confirmed successful state. Check the workspace status; a completed Job can be resumed.' >&2
   exit 1
 fi
-kubectl --context "$ctx" -n "$ns" logs job/tunnelbun-ai-gpu-check --tail=10
-kubectl --context "$ctx" -n "$ns" delete job tunnelbun-ai-gpu-check --cascade=foreground --wait=true --timeout=90s
+# Job completion, not log availability, is the authoritative check.
+kubectl --context "$ctx" -n "$ns" logs job/tunnelbun-ai-gpu-check --tail=10 || true
+echo 'GPU verification passed. Continuing to model staging.'
 `, v.Image, v.MinVRAM, v.Memory)
 }
 
@@ -545,7 +564,7 @@ metadata: {name: tunnelbun-ai-status}
 rules:
 - apiGroups: ["batch"]
   resources: ["jobs"]
-  resourceNames: ["tunnelbun-ai-gpu-check", "tunnelbun-model-stage", "tunnelbun-zdr-session"]
+  resourceNames: ["tunnelbun-ai-gpu-check", "tunnelbun-ai-gpu-recheck", "tunnelbun-model-stage", "tunnelbun-zdr-session"]
   verbs: ["get", "delete"]
 - apiGroups: ["apps"]
   resources: ["deployments"]
@@ -604,7 +623,7 @@ func aiPipkinChange(context, namespace, endpoint, from, to string) string {
 	}
 	return fmt.Sprintf("(\nset -eu\nctx=%s\nns=%s\nold=%s\nnew=%s\n", sh(context), sh(namespace), sh(from), sh(to)) + aiEndpointCheck(endpoint) + `test "$(kubectl --context "$ctx" get namespace "$ns" -o jsonpath='{.metadata.labels.tunnelbun\.io/ai-managed}')" = true
 test "$(kubectl --context "$ctx" get namespace "$ns" -o jsonpath='{.metadata.labels.tunnelbun\.io/ai-retention}')" = standard
-printf 'Changing Pipkin from %s to %s replaces its pod and may discard workspace data. Review the release and export anything needed. Type yes to continue: ' "$old" "$new"
+printf 'Changing Pipkin from %s to %s replaces its pod. Legacy emptyDir workspaces may lose data; review the release and export important files first. Type yes to continue: ' "$old" "$new"
 IFS= read -r answer
 test "$answer" = yes
 patch=$(kubectl --context "$ctx" -n "$ns" get deployment tunnelbun-pipkin -o json | python3 -c '
@@ -625,4 +644,10 @@ kubectl --context "$ctx" -n "$ns" patch deployment tunnelbun-pipkin --type=json 
 kubectl --context "$ctx" -n "$ns" rollout status deployment/tunnelbun-pipkin --timeout=5m
 echo 'Release switched. Reopen the private port-forward and check application health.'
 )`
+}
+
+// The resolver runs locally, never sends administrator credentials to the controller.
+func aiBindLocalConfig(command, connector, context, endpoint string) string {
+	prefix := fmt.Sprintf("KUBECONFIG=$(python3 deploy/ai-kubeconfig.py %s %s %s) || exit 1\nexport KUBECONFIG\n", sh(connector), sh(context), sh(endpoint))
+	return strings.Replace(command, "set -eu\n", "set -eu\n"+prefix, 1)
 }

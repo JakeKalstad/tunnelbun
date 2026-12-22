@@ -29,8 +29,8 @@
                     <a class="button quiet" href="{{.AIConnectionURL .Selected.ID}}">Refresh connection</a>
                     <a class="button quiet" href="/applications?connector={{.Selected.ID}}">Connection diagnostics</a>
                 </div>
-                <small>If the assistant is closed, run the connection-specific command on the management computer and open its printed link.</small>
-                <pre>{{.LocalLaunchCommand false}}</pre>
+                <small>The local assistant is accessible only from the management computer. If it is closed, run the connection-specific command there and open its printed link. Pairing uses the controller at <code>{{.Issuer}}</code>.</small>
+                <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.LocalLaunchCommand false}}</textarea>
                 <p class="muted">A saved or paired connector resumes without a token. For a new registration, request secure pairing from the local assistant. Older registrations may require their original token.</p>
                 {{if .Selected.PairPending}}
                 <details>
@@ -88,22 +88,23 @@
     <p>Your connection has been registered. Complete the setup on the computer that manages Kubernetes{{if .GPUConnect}} and has the NVIDIA GPU{{end}}.</p>
     <h3>1. Start the local setup assistant</h3>
     <p>Run this exact command from your Tunnelbun checkout as your normal user. It selects this registration automatically. No token needs to be copied. Request secure pairing from the local assistant, then approve its displayed code in Tunnelbun.</p>
-    <pre>{{.LocalLaunchCommand false}}</pre>
+    <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.LocalLaunchCommand false}}</textarea>
     {{if .GPUConnect}}
+    <p class="muted">For a new GPU workspace, this command checks kernel compatibility in the terminal. It may request sudo for a read-only check; it never changes kernel hardening.</p>
     <details><summary>GPU host not prepared? Run one-time privileged host preparation</summary>
-        <pre>{{.LocalLaunchCommand true}}</pre>
+        <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.LocalLaunchCommand true}}</textarea>
     </details>
     {{else if .AIConnect}}
     <details><summary>Use a dedicated local GPU workspace instead</summary>
         <p>Use this same registration to create or recover the GPU workspace, without registering another connector.</p>
-        <pre>{{.LocalGPULaunchCommand true}}</pre>
+        <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.LocalGPULaunchCommand true}}</textarea>
         <p>Already prepared your GPU host?</p>
-        <pre>{{.LocalGPULaunchCommand false}}</pre>
+        <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.LocalGPULaunchCommand false}}</textarea>
     </details>
     {{end}}
 
     <h3>2. Open the printed link and approve</h3>
-    <p>Open the one-time browser authorisation link printed by the terminal. Your connector ID and controller address are already supplied. Pair the connection using the displayed code. {{if .GPUConnect}}Create or recover the GPU workspace if needed, then approve and connect.{{else}}Choose the existing Kubernetes context and approve the connection.{{end}} Verify the controller CA on the management computer before connecting.</p>
+    <p>Open the one-time browser authorisation link printed by the terminal on this same computer. The loopback address is intentional; the assistant pairs over HTTPS with <code>{{.Issuer}}</code>. Your connector ID and controller address are already supplied. Pair the connection using the displayed code. {{if .GPUConnect}}Create or recover the GPU workspace if needed, then approve and connect.{{else}}Choose the existing Kubernetes context and approve the connection.{{end}} Verify the controller CA on the management computer before connecting.</p>
     <details>
         <summary>Already started the assistant without this command?</summary>
         <p>Authorise the browser with the terminal's link, then open this registration-specific link. Request secure pairing there. No connector ID or controller address needs to be entered.</p>
@@ -125,9 +126,9 @@
         <p>Only for a host without browser access. Issuing a token replaces any earlier unused terminal token, never an active connection.</p>
         <label>Connection ID<input readonly value="{{.HostID}}"></label>
         <label>Controller URL<input readonly value="{{.Issuer}}"></label>
-        <pre>{{.ConnectorCommand}}</pre>
-        <pre>python3 deploy/cluster-apps.py --connector-id {{.HostID}} doctor
-python3 deploy/cluster-apps.py --connector-id {{.HostID}} start-service</pre>
+        <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.ConnectorCommand}}</textarea>
+        <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">python3 deploy/cluster-apps.py --connector-id {{.HostID}} doctor
+python3 deploy/cluster-apps.py --connector-id {{.HostID}} start-service</textarea>
     </details>
 </section>
 {{end}}

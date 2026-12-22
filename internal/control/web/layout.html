@@ -23,11 +23,12 @@
     <a href="/dns" {{if eq .Section "dns"}}aria-current="page"{{end}}>Browsing protection</a>
     <a href="/access-policy" {{if eq .Section "access-policy"}}aria-current="page"{{end}}>Network access</a>
 </details>
-<details class="nav-group"{{if or (eq .Section "clusters") (eq .Section "applications") (eq .Section "ai-quickstart") (eq .Section "agents")}} open{{end}}>
-    <summary>Compute &amp; applications</summary>
-    <a href="/clusters" {{if eq .Section "clusters"}}aria-current="page"{{end}}>Kubernetes</a>
+<details class="nav-group" open>
+    <summary>Compute &amp; Apps</summary>
+    <a href="/clusters" {{if eq .Section "clusters"}}aria-current="page"{{end}}>Kubernetes clusters</a>
     <a href="/applications" {{if eq .Section "applications"}}aria-current="page"{{end}}>Applications</a>
-    <a href="/quickstart-ai" {{if eq .Section "ai-quickstart"}}aria-current="page"{{end}}>Private AI</a>
+    <a href="/catalogue" {{if eq .Section "catalogue"}}aria-current="page"{{end}}>App catalogue</a>
+    <a href="/quickstart-ai" {{if eq .Section "ai-quickstart"}}aria-current="page"{{end}}>Set up Private AI</a>
     <a href="/agents" {{if eq .Section "agents"}}aria-current="page"{{end}}>Agents</a>
 </details>
 <details class="nav-group"{{if or (eq .Section "identity") (eq .Section "privacy") (eq .Section "relay") (eq .Section "audit") (eq .Section "operations")}} open{{end}}>

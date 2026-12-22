@@ -54,14 +54,14 @@
         <p>{{.Selected.GPU.Message}}</p>
     </div>
     <h3>Manage GPU readiness</h3>
-    <p>Open the authorised local assistant to check this connector and enable read-only GPU reporting. The connector reports aggregate NVIDIA GPU counts, never node identities, logs, configuration or credentials. Existing application permissions are unchanged.</p>
+    <p>On the management computer, open the loopback-only authorised local assistant to check this connector and enable read-only GPU reporting. The connector reports aggregate NVIDIA GPU counts, never node identities, logs, configuration or credentials. Existing application permissions are unchanged.</p>
     <p><a class="button" href="{{.LocalSetupURL}}" target="_blank" rel="noopener noreferrer">Open local assistant</a></p>
     <p class="muted">If it is not running, start <code>make provision-local</code> and authorise the browser on the management computer. Refresh GPU status after the next connector report.</p>
     <details>
         <summary>Advanced: terminal hardware diagnostics and GPU permissions</summary>
         <p>Use the same kubeconfig as connector setup. The local health check is read-only apart from pulling a public diagnostic container.</p>
-        <pre>{{.InspectCommand}}</pre>
-        <pre>{{.ReportCommand}}</pre>
+        <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.InspectCommand}}</textarea>
+        <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.ReportCommand}}</textarea>
         <p>Restart the updated connector with its existing configuration if necessary, then refresh.</p>
     </details>
     {{if .Selected.GPU.Blocked}}
@@ -82,8 +82,8 @@
     <aside class="notice">Initial privileged host preparation requires explicit terminal confirmation before browser authorisation. Docker may be restarted. The helper does not change your GPU driver, lower kernel hardening, enable global NVIDIA runtime defaults or delete any cluster. Automatic Toolkit installation supports Ubuntu/Debian. A missing official NVIDIA repository keyring or source is repaired after confirmation; conflicting existing files are never overwritten.</aside>
     <details>
         <summary>Advanced: alternate name or host preparation only</summary>
-        <pre>python3 deploy/gpu-setup.py --profile ai-lab create
-python3 deploy/gpu-setup.py prepare-host</pre>
+        <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">python3 deploy/gpu-setup.py --profile ai-lab create
+python3 deploy/gpu-setup.py prepare-host</textarea>
         <p>The default profile is <code>tunnelbun-gpu</code>. A separate private kubeconfig is created. Keep its path for launching Private AI; the helper prints the export command. If a previous setup stopped halfway through, inspect that profile rather than rerunning creation over it.</p>
     </details>
     <p>After the connector reports healthy, return to Private AI to select the GPU cluster and a model. Runtime and retention controls are checked separately.</p>

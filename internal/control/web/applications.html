@@ -4,9 +4,10 @@
         <h1>Applications</h1>
         <p class="muted">Choose a ready cluster, select an application, and deploy it with recommended settings. Private mesh access is optional.</p>
     </div>
-    <div class="actions"><a class="button" href="/quickstart-ai">Private AI</a><a class="button quiet" href="/clusters">Kubernetes</a><a class="button quiet" href="/gpu-setup">GPU setup</a><a class="button quiet" href="/applications">Refresh</a></div>
+    <div class="actions"><a class="button" href="/catalogue">App catalogue</a><a class="button quiet" href="/clusters">Kubernetes</a><a class="button quiet" href="/gpu-setup">GPU setup</a><a class="button quiet" href="/applications">Refresh</a></div>
 </div>
 {{if .ZDR}}<aside>Controller ZDR is enabled. Generic applications cannot be asserted to satisfy ZDR, so remote application changes are disabled. Use <a href="/quickstart-ai">Private AI</a> for strict AI sessions. Existing cluster workloads are not stopped.</aside>{{end}}
+{{if not .HostID}}{{template "compute-workspaces" .Inventory}}{{template "compute-apps" .Inventory}}{{end}}
 {{if .HostID}}
 {{template "connector-setup" .}}
 {{else}}
@@ -53,7 +54,7 @@
     <aside>
         <strong>Get this connection working</strong>
         <p>Resume local setup on the Kubernetes management computer. If the assistant is closed, start it with the command below and open the one-time authorisation link. Reuse this registration; do not create another for the same cluster.</p>
-        <pre>{{.LocalLaunchCommand false}}</pre>
+        <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.LocalLaunchCommand false}}</textarea>
         {{if .Selected.PairPending}}
         <details>
             <summary>Terminal-only management host</summary>
@@ -74,7 +75,7 @@
     <details>
         <summary>Local connection settings</summary>
         <p>Check the connection, renew credentials, reconnect, enable GPU reporting or generated application credentials, or stop the connector from the authorised local assistant.</p>
-        <p>If it is not running, start <code>make provision-local</code> and authorise the browser on the management computer.</p>
+        <p>If it is not running, start <code>make provision-local</code> and authorise the browser on the management computer. The assistant is loopback-only; its controller connection uses <code>{{.Issuer}}</code>.</p>
         <a class="button quiet" href="{{.LocalSetupURL}}" target="_blank" rel="noopener noreferrer">Open local assistant</a>
     </details>
     {{end}}
@@ -91,10 +92,10 @@
         {{if .Selected.Diagnostic.Message}}<aside role="status">{{.Selected.Diagnostic.Message}}</aside>{{end}}
         <details><summary>Advanced: terminal diagnostics</summary>
         <p>Run a read-only check on the management host. If you used a custom connector config, pass <code>--config PATH</code> before the action.</p>
-        <pre>python3 deploy/cluster-apps.py --connector-id {{.Selected.ID}} doctor</pre>
-        {{if eq .Selected.Diagnostic.Code "auth"}}<p>Managed connectors renew automatically. If renewal fails, stop the local service, refresh the API token, and start it again:</p><pre>python3 deploy/cluster-apps.py --connector-id {{.Selected.ID}} stop-service
+        <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">python3 deploy/cluster-apps.py --connector-id {{.Selected.ID}} doctor</textarea>
+        {{if eq .Selected.Diagnostic.Code "auth"}}<p>Managed connectors renew automatically. If renewal fails, stop the local service, refresh the API token, and start it again:</p><textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">python3 deploy/cluster-apps.py --connector-id {{.Selected.ID}} stop-service
 python3 deploy/cluster-apps.py --connector-id {{.Selected.ID}} renew
-python3 deploy/cluster-apps.py --connector-id {{.Selected.ID}} start-service</pre>{{else if or (eq .Selected.Diagnostic.Code "setup") (not .Selected.Fresh)}}<p>Retry with the same connection. This starts an existing local configuration or prompts for the original token if setup was not completed. If setup failed midway, inspect the newly created namespaces before retrying; they are never automatically deleted.</p><pre>{{.ConnectorCommand}}</pre>{{end}}
+python3 deploy/cluster-apps.py --connector-id {{.Selected.ID}} start-service</textarea>{{else if or (eq .Selected.Diagnostic.Code "setup") (not .Selected.Fresh)}}<p>Retry with the same connection. This starts an existing local configuration or prompts for the original token if setup was not completed. If setup failed midway, inspect the newly created namespaces before retrying; they are never automatically deleted.</p><textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.ConnectorCommand}}</textarea>{{end}}
         </details>
         <a class="button quiet" href="/applications?connector={{.Selected.ID}}">Refresh connection</a>
     </details>
@@ -106,9 +107,9 @@ python3 deploy/cluster-apps.py --connector-id {{.Selected.ID}} start-service</pr
         <p>Connector reports its enrolled WireGuard host at <code>{{.Selected.MeshIP}}</code>. Select the devices permitted to connect to each application below.</p>
         {{else}}
         <p>To publish a service privately, run the connector on an enrolled Linux machine and enable its local mesh capability once. Existing namespace setup is kept.</p>
-        <pre>python3 deploy/cluster-apps.py --connector-id {{.Selected.ID}} stop-service
+        <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">python3 deploy/cluster-apps.py --connector-id {{.Selected.ID}} stop-service
 python3 deploy/cluster-apps.py --connector-id {{.Selected.ID}} enable-mesh
-python3 deploy/cluster-apps.py --connector-id {{.Selected.ID}} start-service</pre>
+python3 deploy/cluster-apps.py --connector-id {{.Selected.ID}} start-service</textarea>
         <p>Stop a running connector before enabling mesh access. Choose its actual WireGuard host below and supply the interface name during setup. The dedicated Kubernetes namespace receives additional pod port-forward permission; no admin kubeconfig is uploaded.</p>
         <details>
             <summary>Show enrolled hosts and addresses</summary>
@@ -122,7 +123,7 @@ python3 deploy/cluster-apps.py --connector-id {{.Selected.ID}} start-service</pr
     <h2>Installed applications</h2>
     <div class="cards">
         {{range .Selected.Apps}}
-        <article>
+        <article id="app-{{.Name}}">
             <div class="heading"><div><h3>{{.Name}}</h3><p class="muted">{{.Preset}}</p></div><span class="status-pill {{if eq .Ready .Replicas}}good{{else}}warn{{end}}">{{if eq .Replicas 0}}Stopped{{else}}{{.Ready}} / {{.Replicas}} ready{{end}}</span></div>
             <p><code>{{.Image}}</code></p>
             {{if .Service}}<p>Internal TCP: <code>tb-{{.Name}}.{{$.Selected.Namespace}}.svc:{{.Port}}</code></p>{{else}}<p>Service not confirmed.</p>{{end}}
@@ -131,7 +132,7 @@ python3 deploy/cluster-apps.py --connector-id {{.Selected.ID}} start-service</pr
             <details>
                 <summary>Application credentials</summary>
                 <p>Kubernetes Secret: <code>{{.Secret}}</code>. Password values stay in the cluster. Use an authorised local kubectl context and the same kubeconfig used during setup to inspect them.</p>
-                {{if .PasswordKey}}<pre>kubectl --context {{$.Selected.Diagnostic.ContextCommand}} -n {{$.Selected.Namespace}} get secret {{.Secret}} -o jsonpath='{.data.{{.PasswordKey}}}' | base64 -d; echo</pre>{{end}}
+                {{if .PasswordKey}}<textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">kubectl --context {{$.Selected.Diagnostic.ContextCommand}} -n {{$.Selected.Namespace}} get secret {{.Secret}} -o jsonpath='{.data.{{.PasswordKey}}}' | base64 -d; echo</textarea>{{end}}
                 {{if eq .Preset "postgres"}}<p>Default user: postgres · default database: postgres (unless supplied in an existing Secret).</p>{{else if eq .Preset "rabbitmq"}}<p>Generated credentials use username tunnelbun. Existing Secrets may use a different user.</p>{{else if eq .Preset "mariadb"}}<p>Generated credentials configure the root account. Create a restricted application database user for routine clients.</p>{{end}}
             </details>{{end}}
             {{if and $.Selected.Fresh $.Selected.Healthy (not $.Selected.Job) (not $.ZDR)}}
@@ -192,11 +193,11 @@ python3 deploy/cluster-apps.py --connector-id {{.Selected.ID}} start-service</pr
             <details>
                 <summary>Connect or inspect locally</summary>
                 <p>Use your locally authorised kubectl context. Port forwarding binds only to loopback; do not publish these services on every interface.</p>
-                <pre>kubectl --context {{$.Selected.Diagnostic.ContextCommand}} -n {{$.Selected.Namespace}} get deployment tb-{{.Name}}
+                <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">kubectl --context {{$.Selected.Diagnostic.ContextCommand}} -n {{$.Selected.Namespace}} get deployment tb-{{.Name}}
 kubectl --context {{$.Selected.Diagnostic.ContextCommand}} -n {{$.Selected.Namespace}} logs deployment/tb-{{.Name}} --tail=100
-kubectl --context {{$.Selected.Diagnostic.ContextCommand}} -n {{$.Selected.Namespace}} port-forward service/tb-{{.Name}} {{.Port}}:{{.Port}}</pre>
+kubectl --context {{$.Selected.Diagnostic.ContextCommand}} -n {{$.Selected.Namespace}} port-forward service/tb-{{.Name}} {{.Port}}:{{.Port}}</textarea>
                 <p>Use the same kubeconfig as connector setup (export KUBECONFIG to its path if you used a dedicated file). If the context is unreported, replace YOUR_CONTEXT. Logs and Kubernetes credentials remain on your machine. To access from another enrolled device, keep the port-forward running on the Kubernetes management host, then run the following on the remote device (requires authorised mesh SSH access):</p>
-                <pre>ssh -N -L {{.Port}}:127.0.0.1:{{.Port}} USER@MESH_IP</pre>
+                <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">ssh -N -L {{.Port}}:127.0.0.1:{{.Port}} USER@MESH_IP</textarea>
                 <p>Connect the remote application to 127.0.0.1:{{.Port}}. Replace USER and MESH_IP with the management host account and overlay address. Never bind a database to all interfaces.</p>
             </details>
         </article>
@@ -296,7 +297,7 @@ kubectl --context {{$.Selected.Diagnostic.ContextCommand}} -n {{$.Selected.Names
         </form>
     </article>
     {{end}}
-    <details><summary>Revoke connector</summary><p>Stops remote management, not existing workloads. Revoke the Kubernetes credential locally as well.</p><form method="post" action="/applications">{{template "csrf" .}}<input type="hidden" name="connector" value="{{.Selected.ID}}"><button class="danger" name="action" value="revoke">Revoke connector</button></form></details>
+    <details id="disconnect-connector"><summary>Disconnect / revoke connector</summary><p>Stops remote management, not existing workloads. Revoke the Kubernetes credential locally as well. Stop the local connector service on the management host:</p><textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable stop connector command" rows="3">python3 deploy/cluster-apps.py --connector-id {{.Selected.ID}} stop-service</textarea><form method="post" action="/applications">{{template "csrf" .}}<input type="hidden" name="connector" value="{{.Selected.ID}}"><button class="danger" name="action" value="revoke">Revoke connector</button></form></details>
     {{end}}
 </section>
 {{end}}

@@ -88,6 +88,13 @@ func renderHTML(w http.ResponseWriter, name string, v any, status int) bool {
 		fail(w, 500)
 		return false
 	}
+	if bytes.Contains(b.Bytes(), []byte(`class="copy-command"`)) {
+		policy := w.Header().Get("Content-Security-Policy")
+		if policy != "" && !strings.Contains(policy, "script-src") {
+			w.Header().Set("Content-Security-Policy", policy+"; script-src 'self'")
+		}
+		b = *bytes.NewBuffer(bytes.Replace(b.Bytes(), []byte("</body>"), []byte(`<script src="/copy-command.js" defer></script></body>`), 1))
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	_, e := b.WriteTo(w)
@@ -269,6 +276,12 @@ func (s *Server) adminPage(w http.ResponseWriter, r *http.Request) {
 		v.Title = v.Network.Label()
 	case "devices":
 		v.Title = "Devices"
+		v.ComputeByDevice = map[string][]appConnector{}
+		for _, c := range s.computeView(r).Connectors {
+			if c.HostName != "" {
+				v.ComputeByDevice[c.MeshNode] = append(v.ComputeByDevice[c.MeshNode], c)
+			}
+		}
 	case "audit":
 		v.Title = "Activity log"
 	}

@@ -80,7 +80,7 @@ def exercise(old, new):
             discovery, _ = call(client, '/.well-known/openid-configuration')
             page, _ = call(
                 client, '/invites', urllib.parse.urlencode({'network': 'home', 'csrf': csrf}).encode())
-            token = re.search(r'<code class="secret">([^<]+)</code>', page)[1]
+            token = re.search(r'<code\s+class="secret">([^<]+)</code>', page)[1]
             pub = base64.b64encode(bytes(range(1, 33))).decode()
             node, _ = call(client, '/api/v1/join', json.dumps({'Name': 'upgrade-fixture', 'PublicKey': pub, 'Endpoint': ''}).encode(), {
                            'Authorization': 'Bearer '+token, 'Content-Type': 'application/json'})

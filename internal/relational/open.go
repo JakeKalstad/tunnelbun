@@ -51,7 +51,7 @@ func CheckVersion(ctx context.Context, db *sql.DB) error {
 	if err := db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(MAX(version),0) FROM tunnelbun_schema`).Scan(&count, &version); err != nil {
 		return fmt.Errorf("read relational schema version: %w", err)
 	}
-	if count != 1 || version != 4 {
+	if count != 1 || version != 5 {
 		return errors.New("incompatible relational schema version")
 	}
 	return nil

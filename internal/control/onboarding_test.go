@@ -212,10 +212,14 @@ func TestOnboardingLifecycle(t *testing.T) {
 	key := base64.StdEncoding.EncodeToString(append([]byte{1}, make([]byte, 31)...))
 	payload, _ := json.Marshal(tunnelbunclient.Request{Name: "test-pc", Network: "office", PublicKey: key})
 	req := httptest.NewRequest("POST", "/api/v1/device/start", strings.NewReader(string(payload)))
+	// Even behind a proxy or when the incoming Host is numeric, the
+	// activation URL must use the configured, TLS-verified mDNS origin.
+	req.Host = "192.168.0.24:8443"
+	req.Header.Set("X-Forwarded-Host", "untrusted.example")
 	wr := httptest.NewRecorder()
 	h.ServeHTTP(wr, req)
 	var challenge tunnelbunclient.Challenge
-	if wr.Code != 200 || json.Unmarshal(wr.Body.Bytes(), &challenge) != nil || !strings.HasSuffix(challenge.VerificationURIComplete, "?code="+challenge.UserCode) {
+	if wr.Code != 200 || json.Unmarshal(wr.Body.Bytes(), &challenge) != nil || challenge.VerificationURI != settings.BaseURL+"/activate" || challenge.VerificationURIComplete != settings.BaseURL+"/activate?code="+url.QueryEscape(challenge.UserCode) {
 		t.Fatal(wr.Code, wr.Body.String())
 	}
 	other := browser{}

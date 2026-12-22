@@ -126,3 +126,10 @@ For a dedicated restricted network, have an administrator enable **Network acces
 ### Enterprise scope and audit enforcement
 
 REST and MCP share the same tool authorization catalog. Invalid or unknown scopes and ungranted tools are denied; service keys are read-only. Authenticated tool attempts and outcomes enter the persistent network audit history without arguments or bearer credentials. Unknown tool names are recorded generically. An unavailable audit write blocks new tool execution; an outcome write failure after a mutation does not undo that mutation. See [checkpoint 02](enterprise-hardening-02.md) for the release and operational gates.
+
+### Controller-wide automation
+New explicit administrator scopes support controller-wide inventory and
+operational workflows without expanding existing network keys. See
+[Controller automation](controller-automation.md) for the exact workflow
+coverage, safety boundaries, upgrade requirements and dedicated acceptance
+suite.

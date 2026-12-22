@@ -182,3 +182,20 @@ Install the updated controller and scripts together. If an older connector alrea
 Interactive controller pages distinguish an absent, expired or invalidated session (303 to sign-in) from an authenticated role/policy error (403) and an invalid form/CSRF token (403 with a recovery link). Browser login carries only an allowlisted relative GET destination and non-secret navigation hints. The identity provider validates this again on POST; unrecognised paths, external URLs, drafts and credentials are never forwarded. Expired mutations are not replayed: the user signs in and opens a fresh form. Existing OIDC consent is bound to the old session and requires a fresh client authorisation; MFA enrollment retains its restricted security-only flow.
 
 Use the shared browser-auth helpers for new HTML routes; keep API/bearer endpoints, RTC signals, background heartbeats and machine exports on status-based authentication. A browser navigation to the protected CA or audit export may reopen the relevant workspace after login; machine clients retain the original status-only contract. The independent loopback provisioning assistant continues to use its own locally authorised session, not the controller login.
+
+### Reset a broken local GPU cluster
+
+`make reset-kubernetes` deletes verified local GPU profiles without uninstalling the controller. To explicitly delete a recovered or partially created Minikube profile, use `make reset-kubernetes PROFILE=tunnelbun-gpu`. Both require RESET confirmation (or CONFIRM=1 for unattended use). Workloads and model volumes in deleted clusters are lost. Close any active local provisioning assistant first. Kubernetes API access is not required; cleanup uses a disposable kubeconfig and the local Docker daemon. Connector registrations remain in a Kubernetes-only reset; remove stale registrations in the controller before reconnecting. Other Minikube profiles and k3d clusters are not selected by the explicit reset. Full `make uninstall` also removes verified GPU profiles and controller state. If deletion fails, receipts are retained for retry.
+
+### Full local reset
+
+`make uninstall` destroys verified owned GPU clusters and their storage. It also
+stops legacy AI loopback port-forwards matching the dedicated GPU kubeconfig,
+context, namespace and workload. Unverified GPU profiles block completion; use
+`make reset-kubernetes PROFILE=<profile>` only after verifying that the selected
+profile is yours to destroy, then retry uninstall. Shared clusters and packages
+are not automatically deleted. Active setup assistants must be closed first.
+
+### Orphaned GPU connection files (UX-25)
+
+Uninstall and GPU creation now distinguish a missing cluster from a missing ownership receipt. Both require successful local Docker inventory, Minikube inventory (including invalid profiles), and absence of saved profile/machine directories before removing private orphaned `.config` and `.owned` files. An inaccessible daemon is not proof of absence. The setup assistant offers creation rather than repair for a confirmed absent GPU workspace. Live clusters still require an ownership receipt or explicit profile reset. Legacy k3d and external clusters are not automatically destroyed; their ownership is not established by a name alone.

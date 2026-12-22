@@ -1,0 +1,2 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="user-acceptance" tests="2" failures="0" skipped="0" time="0.379"><testcase name="tunnelbun-build" classname="setup" time="0.265"><system-out>logs/tunnelbun-build.log</system-out></testcase><testcase name="pipkin-build" classname="setup" time="0.114"><system-out>logs/pipkin-build.log</system-out></testcase></testsuite>

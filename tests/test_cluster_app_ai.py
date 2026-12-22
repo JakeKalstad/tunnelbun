@@ -40,6 +40,29 @@ class AILifecycleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ai.names([CONFIG["namespace"]], CONFIG)
 
+    def test_completed_preflight_and_stage_do_not_mask_progress(self):
+        api = API()
+        ns = "ai-test"
+        done = {"status": {"conditions": [{"type": "Complete", "status": "True"}]}}
+        api.objects[ai.path(ns, "jobs", ai.JOBS[0])] = done
+        self.assertEqual(ai.status(api, ns)["phase"], "gpu_complete")
+        api.objects[ai.path(ns, "jobs", ai.JOBS[1])] = {"status": {"active": 1}}
+        self.assertEqual(ai.status(api, ns)["phase"], "download")
+        api.objects[ai.path(ns, "jobs", ai.JOBS[1])] = done
+        self.assertEqual(ai.status(api, ns)["phase"], "download_complete")
+        api.objects[ai.path(ns, "jobs", ai.JOBS[2])] = {"status": {"ready": 1}}
+        self.assertEqual(ai.status(api, ns)["phase"], "ready")
+
+    def test_failed_or_deleting_gpu_is_not_a_checkpoint(self):
+        api = API()
+        ns = "ai-test"
+        endpoint = ai.path(ns, "jobs", ai.JOBS[0])
+        done = {"type": "Complete", "status": "True"}
+        api.objects[endpoint] = {"status": {"conditions": [done, {"type": "FailureTarget", "status": "True"}]}}
+        self.assertEqual(ai.status(api, ns)["phase"], "failed")
+        api.objects[endpoint] = {"metadata": {"deletionTimestamp": "now"}, "status": {"conditions": [done]}}
+        self.assertEqual(ai.status(api, ns)["phase"], "failed")
+
     def test_standard_resume_is_only_scale(self):
         api = API()
         namespace = "ai-test"
@@ -75,3 +98,27 @@ class AILifecycleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ai.execute(api, {"id": "b" * 43, "namespace": namespace, "action": "resume"}, [namespace])
         self.assertTrue(all(c[0] == "GET" for c in api.calls))
+
+    def test_legacy_role_running_session(self):
+        class LegacyAPI(API):
+            def request(self, method, path, body=None, content_type="application/json"):
+                if path.endswith(ai.RECHECK):
+                    raise apps.APIError(403)
+                return super().request(method, path, body, content_type)
+        api = LegacyAPI()
+        ns = "ai-test"
+        api.objects[ai.path(ns, "jobs", ai.SESSION)] = {"status": {"active": 1, "ready": 1}}
+        self.assertEqual(ai.status(api, ns)["phase"], "ready")
+        self.assertEqual(len(api.calls), 1)
+        api.objects.clear()
+        self.assertEqual(ai.status(api, ns)["phase"], "empty")
+
+    def test_recheck_phase_and_permission_error(self):
+        api = API()
+        ns = "ai-test"
+        api.objects[ai.path(ns, "jobs", ai.RECHECK)] = {"status": {"active": 1}}
+        self.assertEqual(ai.status(api, ns)["phase"], "gpu")
+        class DeniedAPI(API):
+            def request(self, *args, **kwargs):
+                raise apps.APIError(403)
+        self.assertEqual(ai.status(DeniedAPI(), ns)["phase"], "permission_denied")

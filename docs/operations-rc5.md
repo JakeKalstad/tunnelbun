@@ -1,6 +1,6 @@
 # Tunnelbun V23 — RC5 clean-start persistence and signing-key lifecycle
 
-> **Current persistence status:** schema 4 relational SQLite/PostgreSQL is now the sole controller storage architecture. Legacy persistence descriptions below are historical; use [current database operations](dual-database.md) for setup and verification gates. No legacy migration is planned.
+> **Current persistence status:** schema 5 relational SQLite/PostgreSQL is now the sole controller storage architecture. Legacy persistence descriptions below are historical; use [current database operations](dual-database.md) for setup and verification gates. No legacy migration is planned.
 
 Version: 0.23.0-rc.5. This is an unreleased fresh-install candidate. RC4 JSON data is deliberately not migrated. Existing source branding and service identifiers are retained (`tunnelbun`, `tunnelbunctl`, `/var/lib/tunnelbun`, `/etc/tunnelbun`, `bun0`). No existing deployment is modified by this archive.
 

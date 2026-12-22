@@ -121,6 +121,9 @@ func (v *aiView) generate(d core.Data) error {
 		if !imageDigest.MatchString(v.Image) || !imageDigest.MatchString(v.PipkinImage) || !contextName.MatchString(v.Context) || !labelName.MatchString(v.PVC) {
 			return fmt.Errorf("Specify the exact kubectl context, pre-staged model PVC and digest-pinned vLLM and Pipkin images")
 		}
+		if v.Retention == "standard" && v.PVC == "tunnelbun-workspace" {
+			return fmt.Errorf("Choose a model PVC other than the reserved tunnelbun-workspace claim")
+		}
 		var prefix string
 		for _, net := range d.Networks {
 			if net.ID == v.Network {
@@ -314,7 +317,11 @@ func clusterStagePlan(v aiView, prefix string) string {
 	endpointCheck := ""
 	if v.Provision {
 		probe = aiStatusRole(v) + aiGPUPreflight(v)
-		endpointCheck = aiEndpointCheck(v.ExpectedAPI)
+		endpointCheck = aiEndpointCheck(v.ExpectedAPI) + fmt.Sprintf(`# Serialise launch and recovery on this management machine.
+lock=$(python3 deploy/ai-checkpoint.py lock-path "$ctx" "$ns" %s)
+exec 9>"$lock"
+flock -n 9 || { echo 'This workspace already has a running launcher.' >&2; exit 1; }
+`, sh(v.ExpectedAPI))
 	}
 	if v.Target == "cluster-local" || v.Provision {
 		storage := v.StorageGiB
@@ -359,6 +366,12 @@ spec:
 MODEL_PVC
 `, v.Retention, v.PVC, storage)
 	}
+	stageCreate := `kubectl --context "$ctx" -n "$ns" create -f -`
+	stageFence := ""
+	if v.Provision {
+		stageCreate = fmt.Sprintf(`python3 deploy/ai-checkpoint.py stage "$ctx" "$ns" %s %s`, sh(v.Image), sh(v.Memory+"Mi"))
+		stageFence = "\n  python3 deploy/ai-checkpoint.py fence \"$ctx\" \"$ns\" \"$stage_uid\" || return 1"
+	}
 	return fmt.Sprintf(`(
 set -eu
 ctx=%s
@@ -368,11 +381,17 @@ wait_ai_job() {
   job=$1
   deadline=$(( $(date +%%s) + $2 ))
   while [ "$(date +%%s)" -lt "$deadline" ]; do
-    state=$(kubectl --context "$ctx" -n "$ns" get job "$job" --request-timeout=10s -o jsonpath='{.metadata.deletionTimestamp}{"|"}{range .status.conditions[?(@.status=="True")]}{.type}{" "}{end}') || return 1
+    document=$(kubectl --context "$ctx" -n "$ns" get job "$job" --request-timeout=10s -o json) || return 1
+    state=$(printf '%%s' "$document" | python3 -c '
+import json,sys
+j=json.load(sys.stdin)
+conditions={c["type"] for c in j.get("status",{}).get("conditions",[]) if c.get("status")=="True"}
+print("failed" if j.get("metadata",{}).get("deletionTimestamp") or conditions.intersection(("Failed","FailureTarget")) else "complete" if "Complete" in conditions else "pending")
+') || return 1
     case "$state" in
-      '|Complete '*) return 0 ;;
-      '|'*Failed*) return 1 ;;
-      '|'*) ;;
+      complete) return 0 ;;
+      failed) return 1 ;;
+      pending) ;;
       *) return 1 ;;
     esac
     sleep 2
@@ -401,7 +420,7 @@ test -z "$existing" || { echo 'Existing quick-start deployment; use a separate n
 # Stage public model files at the pinned revision in a new PVC subdirectory.
 # This download job needs temporary HTTPS/DNS egress; inference has none.
 echo "[3/5] Downloading the pinned model (may take a while)"
-kubectl --context "$ctx" -n "$ns" create -f - <<'TUNNELBUN_STAGE'
+%s <<'TUNNELBUN_STAGE'
 apiVersion: batch/v1
 kind: Job
 metadata: {name: tunnelbun-model-stage}
@@ -447,6 +466,7 @@ TUNNELBUN_STAGE
 # Keep the completed staging Job as a cancellation fence until activation.
 stage_uid=$(kubectl --context "$ctx" -n "$ns" get job tunnelbun-model-stage -o jsonpath='{.metadata.uid}')
 test -n "$stage_uid"
+gpu_uid=$(kubectl --context "$ctx" -n "$ns" get job tunnelbun-ai-gpu-check --ignore-not-found -o jsonpath='{.metadata.uid}')
 if ! launch_allowed; then
   kubectl --context "$ctx" -n "$ns" delete job tunnelbun-model-stage --cascade=foreground --wait=true --timeout=90s
   exit 1
@@ -455,14 +475,34 @@ wait_ai_job tunnelbun-model-stage 3600 || { echo 'Model staging failed, was canc
 stage_active() {
   launch_allowed || return 1
   current=$(kubectl --context "$ctx" -n "$ns" get job tunnelbun-model-stage --request-timeout=10s -o jsonpath='{.metadata.uid}{"|"}{.metadata.deletionTimestamp}') || return 1
-  test "$current" = "$stage_uid|"
+  test "$current" = "$stage_uid|" || return 1
+  if [ -n "${gpu_uid:-}" ]; then
+    current=$(kubectl --context "$ctx" -n "$ns" get job tunnelbun-ai-gpu-check --request-timeout=10s -o jsonpath='{.metadata.uid}{"|"}{.metadata.deletionTimestamp}') || return 1
+    test "$current" = "$gpu_uid|" || return 1
+  fi%s
 }
 stage_active || { echo 'Deployment cancelled before activation.' >&2; exit 1; }
-`, sh(v.Context), sh(v.Name), sh(prefix), endpointCheck, bootstrap, sh(v.PVC), probe, v.Image, v.Name+"-"+v.Revision[:12], v.Name+"-"+v.Revision[:12], v.Model, v.Revision, v.Name+"-"+v.Revision[:12], v.Name+"-"+v.Revision[:12], v.Name+"-"+v.Revision[:12], v.PVC)
+`, sh(v.Context), sh(v.Name), sh(prefix), endpointCheck, bootstrap, sh(v.PVC), probe, stageCreate, v.Image, v.Name+"-"+v.Revision[:12], v.Name+"-"+v.Revision[:12], v.Model, v.Revision, v.Name+"-"+v.Revision[:12], v.Name+"-"+v.Revision[:12], v.Name+"-"+v.Revision[:12], v.PVC, stageFence)
 }
 
+const aiInferenceEnv = `        - {name: USER, value: "vllm"}
+        - {name: LOGNAME, value: "vllm"}
+        - {name: HOME, value: "/tmp"}
+        - {name: TMPDIR, value: "/tmp"}
+        - {name: XDG_CACHE_HOME, value: "/tmp/cache"}
+        - {name: TORCHINDUCTOR_CACHE_DIR, value: "/tmp/torchinductor"}
+        - {name: TRITON_CACHE_DIR, value: "/tmp/triton"}
+`
+
 func clusterAIPlan(v aiView, memory, length int, prefix string) string {
+	cleanupGPU := ""
+	if v.Provision {
+		cleanupGPU = " tunnelbun-ai-gpu-check"
+	}
 	return clusterStagePlan(v, prefix) + fmt.Sprintf(`echo "[4/5] Starting vLLM and Pipkin"
+stage_active || exit 1
+# Separate workspace state from the model cache. Never adopt an unrelated claim.
+python3 deploy/ai-workspace-storage.py "$ctx" "$ns"
 stage_active || exit 1
 kubectl --context "$ctx" -n "$ns" apply -f - <<'TUNNELBUN_AI'
 apiVersion: networking.k8s.io/v1
@@ -485,6 +525,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata: {name: tunnelbun-model}
 spec:
+  strategy: {type: Recreate}
   replicas: 1
   selector:
     matchLabels: {app: tunnelbun-model}
@@ -506,8 +547,7 @@ spec:
         args: ["serve", "/models/%s", "--served-model-name", "%s", "--host", "0.0.0.0", "--port", "8000", "--max-model-len", "%d", "--load-format", "safetensors", "--disable-log-requests", "--disable-log-stats"]
         env:
         - {name: HF_HUB_OFFLINE, value: "1"}
-        - {name: HOME, value: "/tmp"}
-        - {name: VLLM_NO_USAGE_STATS, value: "1"}
+`+aiInferenceEnv+`        - {name: VLLM_NO_USAGE_STATS, value: "1"}
         securityContext:
           allowPrivilegeEscalation: false
           capabilities: {drop: ["ALL"]}
@@ -537,6 +577,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata: {name: tunnelbun-pipkin}
 spec:
+  strategy: {type: Recreate}
   replicas: 1
   selector:
     matchLabels: {app: tunnelbun-pipkin}
@@ -558,7 +599,11 @@ spec:
         args: ["--web", "/workspace"]
         env:
         - {name: HOME, value: "/tmp"}
-        - {name: LISTEN_URL, value: "http://0.0.0.0:8787"}
+        - {name: LISTEN_URL, value: "http://127.0.0.1:8787"}
+        - {name: PIPKIN_WEB_CONTAINER, value: "1"}
+        - {name: PIPKIN_RETENTION, value: "standard"}
+        - {name: PIPKIN_CONFIG, value: "/workspace/.pipkin/config.json"}
+        - {name: PIPKIN_OUTPUT_DIR, value: "/workspace/.pipkin/outputs"}
         - {name: PIPKIN_PROVIDER, value: "vllm"}
         - {name: PIPKIN_BASE_URL, value: "http://tunnelbun-model:8000/v1"}
         - {name: PIPKIN_MODEL, value: "%s"}
@@ -574,7 +619,7 @@ spec:
         - {name: workspace, mountPath: /workspace}
       volumes:
       - name: workspace
-        emptyDir: {}
+        persistentVolumeClaim: {claimName: tunnelbun-workspace}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -602,10 +647,10 @@ if ! stage_active; then
   kubectl --context "$ctx" -n "$ns" scale deployment/tunnelbun-model deployment/tunnelbun-pipkin --replicas=0
   exit 1
 fi
-kubectl --context "$ctx" -n "$ns" delete job tunnelbun-model-stage --cascade=foreground --wait=true --timeout=90s
+kubectl --context "$ctx" -n "$ns" delete job tunnelbun-model-stage%s --ignore-not-found --cascade=foreground --wait=true --timeout=90s
 kubectl --context "$ctx" -n "$ns" rollout status deployment/tunnelbun-model --timeout=15m
 kubectl --context "$ctx" -n "$ns" rollout status deployment/tunnelbun-pipkin --timeout=5m
 echo "[5/5] Deployments ready. Open http://127.0.0.1:8787 while this terminal remains open."
 kubectl --context "$ctx" -n "$ns" port-forward --address 127.0.0.1 deployment/tunnelbun-pipkin 8787:8787
-)`, v.Image, v.Name+"-"+v.Revision[:12], v.Model, length, memory, v.PVC, v.PipkinImage, v.Model)
+)`, v.Image, v.Name+"-"+v.Revision[:12], v.Model, length, memory, v.PVC, v.PipkinImage, v.Model, cleanupGPU)
 }

@@ -72,7 +72,7 @@
                 href="/docs/local">LAN HTTPS</a> before connecting another host.</aside>{{else}}{{if .PrivateCA}}<p>The
             generated installation script embeds the public CA. Verify the fingerprint against the server log; only
             manual enrolment requires a separate CA file.</p>
-        <pre>{{.Fingerprint}}</pre><a href="/downloads/ca.crt">Download CA certificate</a>{{end}}{{if not .Bundles}}
+        <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">{{.Fingerprint}}</textarea><a href="/downloads/ca.crt">Download CA certificate</a>{{end}}{{if not .Bundles}}
         <aside>Agent downloads are not published yet. Ask the administrator to run <code>make bundles</code> or follow
             the <a href="/docs/linux">manual Linux guide</a>.</aside>{{end}}{{range .Allowed}}<details {{if eq .ID
             $.Selected}}open{{end}}>
@@ -80,8 +80,8 @@
                 terminal. Open the approval link when prompted.</p><label>Installation commands<textarea class="command"
                     readonly rows="14" spellcheck="false">{{index $.AgentCommands .ID}}</textarea></label>{{else}}<p>
                 With tunnelbunctl already installed:</p>
-            <pre>sudo tunnelbunctl join -server {{$.Issuer}} -network {{.ID}}{{if $.PrivateCA}} -ca "$HOME/tunnelbun-ca.crt"{{end}}
-sudo tunnelbunctl up</pre>{{end}}{{if $.Admin}}<p><a href="/networks/{{.ID}}/setup">Configure a gateway for {{.Label}}</a>
+            <textarea class="copy-command" readonly spellcheck="false" aria-label="Copyable text" rows="4">sudo tunnelbunctl join -server {{$.Issuer}} -network {{.ID}}{{if $.PrivateCA}} -ca "$HOME/tunnelbun-ca.crt"{{end}}
+sudo tunnelbunctl up</textarea>{{end}}{{if $.Admin}}<p><a href="/networks/{{.ID}}/setup">Configure a gateway for {{.Label}}</a>
             </p>{{end}}
         </details>{{else}}<p>No networks assigned.</p>{{end}}{{end}}<p>Already have a device code? <a
                 class="button quiet" href="/activate">Activate a code</a></p><a href="/docs/linux">Linux installation
